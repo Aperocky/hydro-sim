@@ -1,270 +1,173 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="author" content="Rocky Li">
-
     <title>HydroSim</title>
-
-    <!-- Bootstrap core CSS -->
-    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0/css/bootstrap.min.css" rel="stylesheet">
-
-    <!-- Custom styles for this template -->
-    <style type="text/css">
-        body {
-            background: #ddd;
-            margin: 0;
-            padding: 0;
-            min-height: 100%;
+    <style>
+        :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #111c19; color: #e9eee3; }
+        * { box-sizing: border-box; }
+        body { margin: 0; overflow: hidden; }
+        button, select, input { font: inherit; }
+        button, select {
+            min-height: 36px; border: 1px solid #45554c; border-radius: 6px;
+            background: #26352e; color: #e9eee3; padding: 6px 10px;
         }
-        #mebody {
-            min-height: 90vh;
-            min-width: 100%;
+        button { cursor: pointer; }
+        button:hover, select:hover { background: #374b3e; border-color: #657f6d; }
+        button:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible {
+            outline: 2px solid #bbdb91; outline-offset: 2px;
         }
-        footer {
-            min-height: 10vh;
+        button[aria-pressed="true"] { background: #41634b; border-color: #a6c484; }
+        button:disabled { opacity: .55; cursor: default; }
+        a { color: #bdd8a8; }
+        #mapspace { position: fixed; inset: 0; }
+        #mapspace canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+        #mapspace canvas[data-mode="pan"] { cursor: grabbing; }
+        #mapspace canvas[data-mode="brush"] { cursor: crosshair; }
+        .floating {
+            position: fixed; z-index: 1; background: #192720f5;
+            border: 1px solid #42564a; border-radius: 10px; box-shadow: 0 6px 20px #08110e80;
         }
-        .sig {
-            padding: 10px;
+        #controlPanel { top: 14px; left: 14px; width: max-content; max-width: calc(100% - 28px); }
+        .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 10px; }
+        h1 { font-size: 19px; margin: 0 3px 0 0; letter-spacing: -.03em; }
+        #sim_year { font-size: 12px; font-variant-numeric: tabular-nums; color: #b9c8bb; white-space: nowrap; }
+        .primary { background: #b8d594; border-color: #b8d594; color: #18251a; font-weight: 650; }
+        .primary:hover { background: #cae6a8; }
+        .label { color: #aebfb1; font-size: 12px; }
+        .layer { display: flex; gap: 5px; align-items: center; }
+        .toolbar select { max-width: 138px; }
+        .tools { position: relative; }
+        summary { cursor: pointer; }
+        .tools summary { display: flex; align-items: center; min-height: 36px; padding: 6px; border-radius: 6px; }
+        .tools summary:hover { background: #374b3e; }
+        .tools summary::after, #inspector > summary::after {
+            content: ""; display: inline-block; margin-left: 7px; border: 4px solid transparent;
+            border-top-color: #b9c8bb; translate: 0 2px;
         }
-        .ubscript {
-            max-height: 20px;
+        .tools[open] summary::after, #inspector[open] > summary::after { rotate: 180deg; translate: 0 -2px; }
+        .tool-menu {
+            position: absolute; top: calc(100% + 14px); right: -10px; width: 260px;
+            max-height: calc(100dvh - 150px); overflow: auto; padding: 12px;
+            background: #192720; border: 1px solid #42564a; border-radius: 9px; box-shadow: 0 6px 20px #08110e80;
         }
-        .inlineb {
-            display: inline-block;
-            margin: 10px;
-        }
-        #mapspace {
-            overflow: auto;
-            -webkit-overflow-scrolling: touch;
-        }
-        #mapspace canvas {
-            display: block;
-            max-width: none;
-        }
-        #controlPanel {
-            display: flex;
-            flex-direction: column;
-        }
-        .info-panel-row {
-            flex: 0 0 auto;
-        }
-        #console {
-            color: #25313f;
-            padding: 0;
-            width: 100%;
-            min-height: 180px;
-            background: transparent;
-            border-radius: 0;
-            border: 0;
-            overflow: visible;
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            align-content: start;
-            gap: 10px;
-        }
-        .info-title {
-            grid-column: 1 / -1;
-            margin: 0 0 2px;
-            color: #6c757d;
-            font-size: 13px;
-            line-height: 1.2;
-            font-weight: 600;
-            letter-spacing: 0;
-        }
-        .info-section {
-            padding: 8px;
-            border: 0;
-            border-radius: 6px;
-            background: rgba(255, 255, 255, 0.32);
-            min-width: 0;
-        }
-        .info-section-title {
-            margin: 0 0 7px;
-            color: #6c757d;
-            font-size: 12px;
-            line-height: 1.2;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0;
-        }
-        .info-metrics {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 6px;
-        }
-        .info-metric {
-            min-height: 42px;
-            padding: 5px 7px;
-            background: rgba(255, 255, 255, 0.58);
-            border-radius: 4px;
-            font-size: 12px;
-            line-height: 1.15;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            min-width: 0;
-        }
-        .info-label {
-            color: #5f6b78;
-            white-space: nowrap;
-            font-size: 11px;
-            line-height: 1.1;
-        }
-        .info-value {
-            color: #1f2933;
-            overflow-wrap: anywhere;
-            text-align: left;
-            font-weight: 600;
-            font-size: 12px;
-            line-height: 1.15;
-        }
-        .info-metric:first-child .info-value {
-            white-space: nowrap;
-            font-variant-numeric: tabular-nums;
-        }
-        .info-line {
-            grid-column: 1 / -1;
-            color: #25313f;
-            margin: 0;
-            font-size: 13px;
-        }
-        .god-control {
-            display: grid;
-            grid-template-columns: 72px minmax(120px, 1fr) 38px;
-            align-items: center;
-            gap: 8px;
-            width: 100%;
-            padding: 2px 10px;
-            font-size: 12px;
-        }
-        .god-control label, .god-control output {
-            margin: 0;
-        }
-        .god-control output {
-            text-align: right;
-            font-variant-numeric: tabular-nums;
-        }
-        .control-section > summary {
-            color: #6c757d;
-            cursor: pointer;
-            list-style: none;
-            line-height: 20px;
-            margin-left: -15px;
-        }
-        .control-section > summary::-webkit-details-marker {
-            display: none;
-        }
-        .control-section > summary::after {
-            content: "";
-            display: inline-block;
-            margin-left: 6px;
-            border-left: 4px solid transparent;
-            border-right: 4px solid transparent;
-            border-top: 5px solid currentColor;
-            transition: transform 120ms ease;
-        }
-        .control-section:not([open]) > summary::after {
-            transform: rotate(-90deg);
-        }
-        @media (max-width: 767px) {
-            .sig {
-                padding: 6px;
-            }
-            #mapspace {
-                max-height: 70vh;
-                margin-bottom: 12px;
-                border: 1px solid rgba(0,0,0,0.12);
-                background: #cfd3d7;
-            }
-            #controlPanel {
-                overflow: visible;
-            }
-            .inlineb {
-                margin: 5px;
-            }
-            #console {
-                min-height: 260px;
-                margin-top: 8px;
-                grid-template-columns: 1fr;
-            }
-            .info-metrics {
-                grid-template-columns: 1fr;
-            }
+        .tool-menu section + section { margin-top: 11px; padding-top: 10px; border-top: 1px solid #42564a; }
+        .tool-menu h2 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+        .tool-buttons { display: flex; gap: 5px; flex-wrap: wrap; }
+        .brush-control { display: grid; grid-template-columns: 52px minmax(0, 1fr) 28px; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
+        .brush-control input { width: 100%; accent-color: #b8d594; }
+        .brush-control output { text-align: right; font-variant-numeric: tabular-nums; }
+        .menu-source { display: inline-block; margin: 12px 0 0; font-size: 12px; }
+        #inspector { top: 76px; right: 14px; width: min(312px, calc(100% - 28px)); }
+        #inspector > summary { display: flex; align-items: center; padding: 10px 12px; font-size: 13px; font-weight: 650; }
+        #inspector > summary::after { margin-left: auto; }
+        #inspector_mode { margin-left: 8px; color: #b0c3b2; font-weight: 400; }
+        .inspector-content { border-top: 1px solid #3b4b40; padding: 8px; max-height: min(60vh, calc(100dvh - 155px)); overflow: auto; }
+        #clear_selection { float: right; min-height: 25px; font-size: 11px; padding: 2px 6px; }
+        .info-title { color: #b6c5b8; font-size: 12px; margin: 3px 3px 8px; font-weight: 500; }
+        .info-section { clear: both; border-top: 1px solid #3b4b40; padding: 7px 3px; }
+        .info-section-title { margin: 0 0 6px; color: #b6c5b8; font-size: 11px; font-weight: 650; }
+        .info-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+        .info-metric { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+        .info-label { color: #9db1a2; font-size: 10px; }
+        .info-value { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+        .map-nav { right: 14px; bottom: 14px; display: flex; align-items: center; padding: 5px; gap: 4px; }
+        .map-nav button { min-width: 37px; }
+        #zoom_level { width: 55px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+        #map_hint { left: 14px; bottom: 14px; pointer-events: none; padding: 8px 10px; font-size: 12px; color: #cfddd0; }
+        @media (max-width: 760px) {
+            #controlPanel { top: 8px; left: 8px; max-width: calc(100% - 16px); }
+            #inspector { top: auto; right: auto; bottom: 8px; left: 8px; width: min(285px, calc(100% - 180px)); }
+            #inspector_mode { display: none; }
+            .inspector-content { max-height: 38vh; }
+            .map-nav { right: 8px; bottom: 8px; }
+            #zoom_level { display: none; }
+            #map_hint { display: none; }
+            .toolbar { gap: 6px; padding: 7px; }
+            .toolbar select { max-width: 114px; }
+            .tool-menu { position: fixed; top: 100px; right: 8px; max-width: calc(100% - 16px); }
         }
     </style>
+    <script defer src="script.js"></script>
 </head>
-
 <body>
-<div class="container" id="mebody">
-    <div class="row sig">
-        <div class="col-md-8" id="mapspace">
+    <main id="mapspace" aria-label="Watershed map"></main>
+    <header class="floating" id="controlPanel">
+        <div class="toolbar">
+            <h1>HydroSim</h1>
+            <output id="sim_year" aria-live="polite">Year 0</output>
+            <button class="primary" id="run" type="button">Next year</button>
+            <button id="decade" type="button">Decade</button>
+            <label class="layer label">Map
+                <select id="map_layer">
+                    <option value="base">Terrain</option>
+                    <option value="altitude">Altitude</option>
+                    <option value="flora">Biome</option>
+                    <option value="flatness">Flatness</option>
+                </select>
+            </label>
+            <label class="layer label">Overlay
+                <select id="map_overlay">
+                    <option value="none">None</option>
+                    <option value="precip">Precipitation</option>
+                    <option value="basin">Basins</option>
+                    <option value="aquifer">Aquifer</option>
+                    <option value="flora">Biome tint</option>
+                    <option value="sedimentation">Sediment</option>
+                </select>
+            </label>
+            <details class="tools">
+                <summary>Tools</summary>
+                <div class="tool-menu">
+                    <section>
+                        <h2>God mode</h2>
+                        <div class="tool-buttons">
+                            <button id="god_altitude" type="button" aria-pressed="false">Altitude</button>
+                            <button id="god_precipitation" type="button" aria-pressed="false">Precipitation</button>
+                        </div>
+                        <label class="brush-control">Size
+                            <input type="range" id="god_size" min="5" max="50" value="15">
+                            <output id="god_size_value" for="god_size">15</output>
+                        </label>
+                        <label class="brush-control">Strength
+                            <input type="range" id="god_amplitude" min="-100" max="100" value="10">
+                            <output id="god_amplitude_value" for="god_amplitude">10</output>
+                        </label>
+                    </section>
+                    <section>
+                        <h2>Climate Change</h2>
+                        <div class="tool-buttons">
+                            <button id="wet_spell" type="button">Wet</button>
+                            <button id="dry_spell" type="button">Dry</button>
+                            <button id="shift_spell" type="button">Shift</button>
+                            <button id="earthquake" type="button">Earthquake</button>
+                        </div>
+                    </section>
+                    <section>
+                        <button id="reload" type="button">Regenerate</button>
+                        <br><a class="menu-source" href="https://github.com/aperocky/hydro-sim">Source code</a>
+                    </section>
+                </div>
+            </details>
         </div>
-        <div class="col-md-4" id="controlPanel">
-            <div class="row ubscript">
-                <p class='text-muted'>Global Actions &emsp;&emsp;<a href="https://github.com/aperocky/hydro-sim">Source Code</a></p>
-            </div>
-            <div class="row">
-                <button type="button" class="btn btn-info inlineb" id="reload">RELOAD</button>
-                <button type="button" class="btn btn-info inlineb" id="run">NEXT YEAR</button>
-                <button type="button" class="btn btn-info inlineb" id="decade">DECADE</button>
-            </div>
-            <details class="control-section" open>
-                <summary>Display Actions</summary>
-                <div class="row">
-                    <button type="button" class="btn btn-info inlineb" id="show_alt">ALTITUDE</button>
-                    <button type="button" class="btn btn-info inlineb" id="show_precip">PRECIP</button>
-                    <button type="button" class="btn btn-info inlineb" id="show_basin">BASIN</button>
-                    <button type="button" class="btn btn-info inlineb" id="show_aquifer">AQUIFER</button>
-                    <button type="button" class="btn btn-info inlineb" id="show_flora">BIOME</button>
-                    <button type="button" class="btn btn-info inlineb" id="flora_alpha">BIOME<sup>ALPHA</sup></button>
-                    <button type="button" class="btn btn-info inlineb" id="show_flatness">FLATNESS</button>
-                    <button type="button" class="btn btn-info inlineb" id="show_sedimentation">SEDIMENT</button>
-                </div>
-            </details>
-            <details class="control-section" open>
-                <summary>God Mode</summary>
-                <div class="row">
-                    <button type="button" class="btn btn-info inlineb" id="god_precipitation">PRECIPITATION</button>
-                    <button type="button" class="btn btn-info inlineb" id="god_altitude">ALTITUDE</button>
-                </div>
-                <div class="god-control">
-                    <label for="god_size">Size</label>
-                    <input type="range" id="god_size" min="5" max="50" value="15">
-                    <output id="god_size_value" for="god_size">15</output>
-                </div>
-                <div class="god-control">
-                    <label for="god_amplitude">Amplitude</label>
-                    <input type="range" id="god_amplitude" min="-100" max="100" value="10">
-                    <output id="god_amplitude_value" for="god_amplitude">10</output>
-                </div>
-            </details>
-            <details class="control-section" open>
-                <summary>Climate Change</summary>
-                <div class="row">
-                    <button type="button" class="btn btn-info inlineb" id="dry_spell">DRY</button>
-                    <button type="button" class="btn btn-info inlineb" id="wet_spell">WET</button>
-                    <button type="button" class="btn btn-info inlineb" id="shift_spell">SHIFT</button>
-                    <button type="button" class="btn btn-danger inlineb" id="earthquake">QUAKE</button>
-                </div>
-            </details>
-            <div class="row">
-                <p class='text-muted'>Information Panel</p>
-            </div>
-            <div class="row info-panel-row">
-                <div id='console'>
-                </div>
-            </div>
+    </header>
+
+    <details id="inspector" class="floating">
+        <summary>Inspector <span id="inspector_mode">Watershed</span></summary>
+        <div class="inspector-content">
+            <button id="clear_selection" type="button" hidden>Unpin</button>
+            <div id="console"></div>
         </div>
-    </div>
-</div>
-<footer class="py-5 bg-dark">
-    <div class="container">
-        <p class="m-0 text-center text-white">Copyright &copy; Rocky Li</p>
-    </div>
-</footer>
+    </details>
+
+    <div id="map_hint" class="floating">Drag to pan · Scroll to zoom · Click to pin a tile</div>
+    <nav class="map-nav floating" aria-label="Map zoom">
+        <button id="zoom_out" type="button" aria-label="Zoom out">−</button>
+        <output id="zoom_level">100%</output>
+        <button id="zoom_in" type="button" aria-label="Zoom in">+</button>
+        <button id="zoom_fit" type="button">Fit</button>
+    </nav>
 </body>
-    <script src="script.js"></script>
 </html>

@@ -2,13 +2,42 @@ import * as PIXI from 'pixi.js';
 import { Square } from '../../components/square';
 import { SPRITE_SIZE } from '../../constant/constant';
 import { Biome, getBiome } from '../../sim/util/biome';
+import { drawMiddleTerrain, MIDDLE_TILE_SIZE } from './middleTerrain';
+import { CARDINAL_EDGES, downhillFaces, reliefLight, slopeVector } from './terrainRelief';
 
 const CHUNK_SIZE = 16;
-const ART_TILE_SIZE = 32;
-const VARIANTS = 4;
-const PROPS = ['dry', 'grass', 'wood', 'forest', 'reeds', 'rock', 'water'] as const;
-type Prop = typeof PROPS[number];
+const GROUND_RESOLUTION = 12;
+const ART_TILE_SIZE = 48;
+const ATLAS_COLUMNS = 3;
+
 type Bounds = {left: number; top: number; right: number; bottom: number};
+type Color = [number, number, number];
+type Sample = {ground: Color; tint: Color; light: number; depth: number; wet: number};
+type Prop = {sprite: number; density: number; size: number};
+export type TerrainTint = 'terrain' | 'continuous' | {colors: ImageData; edges: Uint8Array};
+
+const GROUND: Record<Biome, Color> = {
+    [Biome.Water]: [116, 124, 87],
+    [Biome.Marsh]: [93, 108, 59],
+    [Biome.SaltPan]: [184, 172, 145],
+    [Biome.Cliff]: [135, 124, 111],
+    [Biome.Desert]: [148, 133, 93],
+    [Biome.Grassland]: [122, 133, 76],
+    [Biome.Woodland]: [92, 114, 67],
+    [Biome.Forest]: [70, 94, 56],
+    [Biome.Rainforest]: [65, 93, 60],
+};
+
+const PROPS: Partial<Record<Biome, Prop>> = {
+    [Biome.Woodland]: {sprite: 0, density: 1.4, size: 0.54},
+    [Biome.Forest]: {sprite: 1, density: 6.5, size: 0.73},
+    [Biome.Rainforest]: {sprite: 2, density: 7.5, size: 0.78},
+    [Biome.Grassland]: {sprite: 3, density: 0.22, size: 0.28},
+    [Biome.Marsh]: {sprite: 4, density: 2.6, size: 0.53},
+    [Biome.Cliff]: {sprite: 6, density: 1, size: 0.86},
+    [Biome.Desert]: {sprite: 7, density: 0.65, size: 0.42},
+    [Biome.SaltPan]: {sprite: 8, density: 0.85, size: 0.57},
+};
 
 function canvas(width: number, height: number): HTMLCanvasElement {
     let surface = document.createElement('canvas');
@@ -17,146 +46,56 @@ function canvas(width: number, height: number): HTMLCanvasElement {
     return surface;
 }
 
-function paintProp(context: CanvasRenderingContext2D, prop: Prop, variant: number): void {
-    let seed = variant + 1;
-    function random(): number {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return seed / 4294967296;
-    }
-    function ellipse(x: number, y: number, rx: number, ry: number, fill: string): void {
-        context.beginPath();
-        context.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
-        context.fillStyle = fill;
-        context.fill();
-    }
-
-    if (prop === 'water') {
-        for (let i = 0; i < 3; i++) {
-            let x = 4 + random() * 15, y = 5 + i * 9;
-            context.beginPath();
-            context.moveTo(x, y);
-            context.quadraticCurveTo(x + 4, y - 2, x + 11, y);
-            context.strokeStyle = '#d3f6e04d';
-            context.lineWidth = 0.65;
-            context.stroke();
-        }
-        return;
-    }
-    for (let i = 0; i < 18; i++) {
-        ellipse(random() * 32, random() * 32, 0.3 + random() * 1.2, 0.4, i % 2 ? '#fff4c629' : '#1a2e1c28');
-    }
-    if (prop === 'wood' || prop === 'forest') {
-        let count = prop === 'forest' ? 5 : 3;
-        for (let i = 0; i < count; i++) {
-            let x = 5 + 22 * random(), y = 5 + 22 * random(), r = 2.5 + 3 * random();
-            ellipse(x + 1.8, y + 1.5, r + 0.7, r * 0.8, '#18281c69');
-            ellipse(x, y, r, r, prop === 'forest' ? '#254a31' : '#41613b');
-            ellipse(x - 0.8, y - 1.1, r * 0.73, r * 0.66, prop === 'forest' ? '#436b45' : '#6d8b4e');
-            ellipse(x - 1.4, y - 1.6, r * 0.39, r * 0.33, '#acc37788');
-        }
-        return;
-    }
-    if (prop === 'rock' || prop === 'dry') {
-        let count = prop === 'rock' ? 4 : variant;
-        for (let i = 0; i < count; i++) {
-            let x = 5 + 22 * random(), y = 5 + 22 * random(), r = 1 + 3 * random();
-            if (prop === 'dry') r *= 0.65;
-            ellipse(x + 1, y + 1, r, r * 0.65, '#322d285e');
-            context.beginPath();
-            context.moveTo(x - r, y + r / 2);
-            context.lineTo(x - r / 2, y - r);
-            context.lineTo(x + r / 2, y - r * 0.8);
-            context.lineTo(x + r, y + r / 2);
-            context.fillStyle = prop === 'rock' ? '#b9ab88' : '#bbb18ea6';
-            context.fill();
-        }
-        return;
-    }
-    for (let i = 0; i < (prop === 'reeds' ? 7 : 5); i++) {
-        let x = 3 + 26 * random(), y = 5 + 24 * random();
-        context.beginPath();
-        context.moveTo(x - 2, y - 3);
-        context.lineTo(x, y);
-        context.lineTo(x + 2, y - 4);
-        context.moveTo(x, y);
-        context.lineTo(x + 0.2, y - (prop === 'reeds' ? 7 : 4));
-        context.strokeStyle = prop === 'reeds' ? '#7b763c' : '#506d37';
-        context.lineWidth = 0.75;
-        context.stroke();
-    }
+function randomAt(x: number, y: number): number {
+    let hash = Math.imul(x, 1597334677) ^ Math.imul(y, 3812015801);
+    hash = Math.imul(hash ^ (hash >>> 16), 0x45d9f3b);
+    return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
 }
 
-function buildAtlas(): HTMLCanvasElement {
-    let atlas = canvas(ART_TILE_SIZE * VARIANTS, ART_TILE_SIZE * PROPS.length);
-    let context = atlas.getContext('2d');
-    PROPS.forEach((prop, row) => {
-        for (let i = 0; i < VARIANTS; i++) {
-            context.save();
-            context.translate(i * ART_TILE_SIZE, row * ART_TILE_SIZE);
-            context.beginPath();
-            context.rect(0, 0, ART_TILE_SIZE, ART_TILE_SIZE);
-            context.clip();
-            paintProp(context, prop, i);
-            context.restore();
-        }
-    });
-    return atlas;
+function mix(a: number, b: number, t: number): number {
+    return a + (b - a) * t;
 }
 
-function propFor(square: Square): Prop {
-    switch (getBiome(square)) {
-        case Biome.Water: return 'water';
-        case Biome.Marsh: return 'reeds';
-        case Biome.Grassland: return 'grass';
-        case Biome.Woodland: return 'wood';
-        case Biome.Forest:
-        case Biome.Rainforest: return 'forest';
-        case Biome.Cliff: return 'rock';
-        default: return 'dry';
-    }
+function smooth(value: number): number {
+    let t = Math.max(0, Math.min(1, value));
+    return t * t * (3 - 2 * t);
 }
-
-// Trace shallow water and the exposed bank along each wet/dry edge.
-function shore(context: CanvasRenderingContext2D, x: number, y: number, edge: [number, number, number, number], shallow: boolean): void {
-    let [ax, ay, bx, by] = edge;
-    let middleX = (ax + bx) / 2, middleY = (ay + by) / 2;
-    let inset = shallow ? 2.3 : 1.2;
-    context.beginPath();
-    context.moveTo(x + ax, y + ay);
-    context.quadraticCurveTo(x + middleX + (16 - middleX) * 0.09, y + middleY + (16 - middleY) * 0.09, x + bx, y + by);
-    context.strokeStyle = shallow ? '#b6dfb09c' : '#aad9bd77';
-    context.lineWidth = inset;
-    context.stroke();
-}
-
-const SHORE_EDGES: {di: number; dj: number; edge: [number, number, number, number]}[] = [
-    {di: -1, dj: 0, edge: [0, 0, 0, 32]},
-    {di: 1, dj: 0, edge: [32, 0, 32, 32]},
-    {di: 0, dj: -1, edge: [0, 0, 32, 0]},
-    {di: 0, dj: 1, edge: [0, 32, 32, 32]},
-];
 
 export class TerrainDetails {
     readonly layer = new PIXI.Container();
-    private atlas: HTMLCanvasElement | null = null;
+    private atlas: HTMLImageElement | null = null;
+    private atlasRequested = false;
     private chunks = new Map<string, PIXI.Sprite>();
     private visibleChunks = '';
 
+    constructor(private view: 'middle' | 'close', private invalidate?: () => void) {}
+
     clear(): void {
-        for (let sprite of this.chunks.values()) {
-            this.layer.removeChild(sprite);
-            sprite.destroy({texture: true, baseTexture: true});
-        }
+        for (let sprite of this.chunks.values()) this.destroy(sprite);
         this.chunks.clear();
         this.visibleChunks = '';
     }
 
-    update(map: Square[][], bounds: Bounds, enabled: boolean): void {
-        this.layer.visible = enabled;
-        if (!enabled) {
+    private loadAtlas(): void {
+        if (this.atlasRequested) return;
+        this.atlasRequested = true;
+        let image = new Image();
+        image.onload = () => {
+            this.atlas = image;
+            this.clear();
+            this.invalidate?.();
+        };
+        image.src = 'terrain-props.webp';
+    }
+
+    update(map: Square[][], colors: ImageData, bounds: Bounds, opacity: number, tint: TerrainTint): void {
+        this.layer.visible = opacity > 0;
+        this.layer.alpha = opacity;
+        if (!this.layer.visible) {
             if (this.chunks.size) this.clear();
             return;
         }
+        if (this.view === 'close') this.loadAtlas();
 
         let size = CHUNK_SIZE * SPRITE_SIZE;
         let lastChunk = Math.ceil(map.length / CHUNK_SIZE) - 1;
@@ -167,7 +106,6 @@ export class TerrainDetails {
         let range = [left, top, right, bottom].join(',');
         if (range === this.visibleChunks) return;
         this.visibleChunks = range;
-        if (!this.atlas) this.atlas = buildAtlas();
 
         let needed = new Set<string>();
         for (let i = left; i <= right; i++) {
@@ -175,47 +113,177 @@ export class TerrainDetails {
                 let key = i + ',' + j;
                 needed.add(key);
                 if (this.chunks.has(key)) continue;
-                let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE);
+                let sprite = this.drawChunk(map, colors, i * CHUNK_SIZE, j * CHUNK_SIZE, tint);
                 this.chunks.set(key, sprite);
                 this.layer.addChild(sprite);
             }
         }
         for (let [key, sprite] of this.chunks) {
             if (needed.has(key)) continue;
-            this.layer.removeChild(sprite);
-            sprite.destroy({texture: true, baseTexture: true});
+            this.destroy(sprite);
             this.chunks.delete(key);
         }
     }
 
-    private drawChunk(map: Square[][], startI: number, startJ: number): PIXI.Sprite {
+    private destroy(sprite: PIXI.Sprite): void {
+        this.layer.removeChild(sprite);
+        sprite.destroy({texture: true, baseTexture: true});
+    }
+
+    private drawChunk(map: Square[][], colors: ImageData, startI: number, startJ: number, tint: TerrainTint): PIXI.Sprite {
         let width = Math.min(CHUNK_SIZE, map.length - startI);
         let height = Math.min(CHUNK_SIZE, map.length - startJ);
-        let surface = canvas(width * ART_TILE_SIZE, height * ART_TILE_SIZE);
+        let close = this.view === 'close';
+        let resolution = close ? ART_TILE_SIZE : MIDDLE_TILE_SIZE;
+        let surface = canvas(width * resolution, height * resolution);
+        let context = surface.getContext('2d', {alpha: !close});
+        if (close) {
+            let basin = typeof tint === 'object' ? tint : null;
+            let ground = this.drawGround(map, basin?.colors ?? colors, startI, startJ, width, height, tint !== 'terrain');
+            context.drawImage(ground, 0, 0, surface.width, surface.height);
+            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, tint);
+            if (basin) this.drawBasinEdges(context, basin.edges, map.length, startI, startJ, width, height);
+        } else {
+            drawMiddleTerrain(context, map, startI, startJ, width, height);
+        }
+
+        let sprite = new PIXI.Sprite(PIXI.Texture.from(surface, {scaleMode: PIXI.SCALE_MODES.LINEAR}));
+        sprite.position.set(startI * SPRITE_SIZE, startJ * SPRITE_SIZE);
+        sprite.scale.set(SPRITE_SIZE / resolution);
+        return sprite;
+    }
+
+    private drawGround(map: Square[][], colors: ImageData, startI: number, startJ: number,
+        width: number, height: number, tinted: boolean): HTMLCanvasElement {
+        let surface = canvas(width * GROUND_RESOLUTION, height * GROUND_RESOLUTION);
         let context = surface.getContext('2d');
-        for (let i = 0; i < width; i++) {
-            for (let j = 0; j < height; j++) {
-                let square = map[startI + i][startJ + j];
-                let x = i * ART_TILE_SIZE, y = j * ART_TILE_SIZE;
-                let hash = Math.imul(square.i, 73856093) ^ Math.imul(square.j, 19349663);
-                let variant = (hash ^ (hash >>> 13)) >>> 0;
-                let row = PROPS.indexOf(propFor(square));
-                context.globalAlpha = square.submerged ? 0.36 : 0.82;
-                if (!square.submerged || variant % 3 === 0) {
-                    context.drawImage(this.atlas, variant % VARIANTS * ART_TILE_SIZE, row * ART_TILE_SIZE,
-                        ART_TILE_SIZE, ART_TILE_SIZE, x, y, ART_TILE_SIZE, ART_TILE_SIZE);
+        let image = context.createImageData(surface.width, surface.height);
+
+        // Samples are centered on tiles. A one-tile border keeps interpolation
+        // identical where two chunks meet.
+        let samples: Sample[][] = [];
+        for (let i = -1; i <= width; i++) {
+            let column: Sample[] = [];
+            for (let j = -1; j <= height; j++) {
+                let x = Math.max(0, Math.min(map.length - 1, startI + i));
+                let y = Math.max(0, Math.min(map.length - 1, startJ + j));
+                let square = map[x][y], biome = getBiome(square);
+                let offset = (y * colors.width + x) * 4;
+                let tint: Color = [colors.data[offset], colors.data[offset + 1], colors.data[offset + 2]];
+                let light = reliefLight(slopeVector(map, square));
+                let shade = square.submerged ? 1 : 1 + light * 0.32;
+                let ground = GROUND[biome].map(channel => channel * shade) as Color;
+                column.push({ground, tint, light, wet: square.submerged ? 1 : 0, depth: square.submerged ? square.depth : 0});
+            }
+            samples.push(column);
+        }
+
+        for (let y = 0; y < surface.height; y++) {
+            let gy = (y + 0.5) / GROUND_RESOLUTION + 0.5;
+            let j = Math.floor(gy), v = smooth(gy - j);
+            let wy = startJ * GROUND_RESOLUTION + y;
+            for (let x = 0; x < surface.width; x++) {
+                let gx = (x + 0.5) / GROUND_RESOLUTION + 0.5;
+                let i = Math.floor(gx), u = smooth(gx - i);
+                let a = samples[i][j], b = samples[i + 1][j], c = samples[i][j + 1], d = samples[i + 1][j + 1];
+                let ab = (1 - u) * (1 - v), bb = u * (1 - v), cb = (1 - u) * v, db = u * v;
+                let wet = a.wet * ab + b.wet * bb + c.wet * cb + d.wet * db;
+                let wx = startI * GROUND_RESOLUTION + x;
+                let grain = randomAt(wx, wy) - 0.5;
+                let patch = Math.sin(wx * 0.16 + Math.sin(wy * 0.19)) * Math.cos(wy * 0.13 - wx * 0.06);
+                let coast = wet + patch * 0.055;
+                let water = smooth((coast - 0.43) / 0.14);
+                let bank = smooth(1 - Math.abs(coast - 0.36) / 0.19) * 0.27;
+                let depth = water > 0 ? (a.depth * ab + b.depth * bb + c.depth * cb + d.depth * db) / wet : 0;
+                let deep = smooth(coast) * (0.25 + 0.75 * Math.min(1, Math.log1p(depth) / 4));
+                let ripple = water > 0 ? Math.sin(wy * 1.07 + Math.sin(wx * 0.21)) * 2 : 0;
+                let light = a.light * ab + b.light * bb + c.light * cb + d.light * db;
+                let offset = (y * surface.width + x) * 4;
+                for (let channel = 0; channel < 3; channel++) {
+                    let ground = a.ground[channel] * ab + b.ground[channel] * bb + c.ground[channel] * cb + d.ground[channel] * db;
+                    let lake = mix(SHALLOW[channel], DEEP[channel], deep);
+                    let land = mix(ground, BANK[channel], bank);
+                    let surfaceColor = mix(land + grain * 13 + patch * 10, lake + ripple + grain * 5, water);
+                    if (tinted) {
+                        let tint = a.tint[channel] * ab + b.tint[channel] * bb + c.tint[channel] * cb + d.tint[channel] * db;
+                        surfaceColor = mix(surfaceColor, tint * (1 + light * (1 - water) * 0.21) + grain * 8, 0.77);
+                    }
+                    image.data[offset + channel] = surfaceColor;
                 }
-                context.globalAlpha = 1;
-                if (!square.submerged) continue;
-                for (let {di, dj, edge} of SHORE_EDGES) {
-                    let neighbor = map[square.i + di]?.[square.j + dj];
-                    if (neighbor && !neighbor.submerged) shore(context, x, y, edge, square.depth < 1);
+                image.data[offset + 3] = 255;
+            }
+        }
+        context.putImageData(image, 0, 0);
+        return surface;
+    }
+
+    private drawProps(context: CanvasRenderingContext2D, map: Square[][], startI: number, startJ: number,
+        width: number, height: number, tint: TerrainTint): void {
+        let cell = this.atlas.naturalWidth / ATLAS_COLUMNS;
+        context.globalAlpha = tint === 'terrain' ? 1 : 0.74;
+        // Draw neighboring props as well so crowns can cross chunk boundaries.
+        for (let j = Math.max(0, startJ - 1); j < Math.min(map.length, startJ + height + 1); j++) {
+            for (let i = Math.max(0, startI - 1); i < Math.min(map.length, startI + width + 1); i++) {
+                let square = map[i][j], biome = getBiome(square);
+                let prop = PROPS[biome];
+                if (!prop) continue;
+                let slope = slopeVector(map, square);
+                let incline = Math.hypot(slope.x, slope.y);
+                if (biome === Biome.Cliff) {
+                    let faces = downhillFaces(map, square);
+                    for (let [index, edge] of CARDINAL_EDGES.entries()) {
+                        if (!faces[index]) continue;
+                        let variation = randomAt(i * 4 + index, j);
+                        if (variation < 0.13) continue;
+                        let alongEdge = (randomAt(i, j * 4 + index + 1) - 0.5) * 0.44;
+                        this.drawSprite(context, cell, prop.sprite,
+                            i - startI + 0.5 + edge.di * 0.32 + edge.dj * alongEdge,
+                            j - startJ + 0.5 + edge.dj * 0.32 + edge.di * alongEdge,
+                            prop.size * mix(0.72, 1.18, variation),
+                            (edge.di ? Math.PI / 2 : 0) + (variation - 0.5) * 0.4);
+                    }
+                    if (faces.some(drop => drop > 0)) continue;
+                }
+                let patch = Math.sin(i * 0.63 + Math.sin(j * 0.64)) * Math.cos(j * 0.57 - i * 0.24);
+                let wooded = prop.sprite <= 2;
+                let density = wooded && incline > 25 ? prop.density * (1 - Math.min(0.5, (incline - 25) / 110)) : prop.density;
+                let count = Math.floor(density * (1 + patch * 0.31) + randomAt(i, j));
+                for (let n = 0; n < count; n++) {
+                    let variation = randomAt(i * 13 + n, j * 17 + 6);
+                    let x = i - startI + 0.14 + randomAt(i * 13 + n, j * 17 + 1) * 0.72;
+                    let y = j - startJ + 0.14 + randomAt(i * 13 + n, j * 17 + 2) * 0.72;
+                    let size = prop.size * mix(0.78, 1.28, variation);
+                    let index = prop.sprite === 7 && variation < 0.22 ? 5 : prop.sprite;
+                    this.drawSprite(context, cell, index, x, y, size, (variation - 0.5) * 0.6);
                 }
             }
         }
-        let sprite = new PIXI.Sprite(PIXI.Texture.from(surface));
-        sprite.position.set(startI * SPRITE_SIZE, startJ * SPRITE_SIZE);
-        sprite.scale.set(SPRITE_SIZE / ART_TILE_SIZE);
-        return sprite;
+    }
+
+    private drawBasinEdges(context: CanvasRenderingContext2D, edges: Uint8Array, size: number,
+        startI: number, startJ: number, width: number, height: number): void {
+        context.globalAlpha = 1;
+        context.fillStyle = 'rgba(196, 58, 46, 0.31)';
+        for (let j = 0; j < height; j++) {
+            for (let i = 0; i < width; i++) {
+                if (!edges[(startJ + j) * size + startI + i]) continue;
+                context.fillRect(i * ART_TILE_SIZE, j * ART_TILE_SIZE, ART_TILE_SIZE, ART_TILE_SIZE);
+            }
+        }
+    }
+
+    private drawSprite(context: CanvasRenderingContext2D, cell: number, index: number,
+        x: number, y: number, size: number, angle: number): void {
+        let pixels = size * ART_TILE_SIZE;
+        context.save();
+        context.translate(x * ART_TILE_SIZE, y * ART_TILE_SIZE);
+        context.rotate(angle);
+        context.drawImage(this.atlas, index % ATLAS_COLUMNS * cell, Math.floor(index / ATLAS_COLUMNS) * cell,
+            cell, cell, -pixels / 2, -pixels / 2, pixels, pixels);
+        context.restore();
     }
 }
+
+const SHALLOW: Color = [100, 151, 135];
+const DEEP: Color = [33, 89, 112];
+const BANK: Color = [160, 157, 105];

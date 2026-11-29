@@ -120,11 +120,16 @@ export class RiverManager {
         if (!detailed || !this.detailDirty) return;
         this.detailDirty = false;
         this.detailGraphics.clear();
-        this.drawLines(this.detailGraphics, true, 0x264c40, 0.30);
-        this.drawLines(this.detailGraphics, true, 0x48acce);
+        this.drawLines(this.detailGraphics, true, 0x314d3f, 0.30);
+        this.drawLines(this.detailGraphics, true, 0x508a97);
     }
 
     private drawLines(graphics: PIXI.Graphics, detailed: boolean, color: number, bankWidth = 0): void {
+        let caps = new Map<string, {x: number; y: number; radius: number}>();
+        let cap = (x: number, y: number, radius: number) => {
+            let key = x + ',' + y;
+            if (!caps.has(key) || caps.get(key).radius < radius) caps.set(key, {x, y, radius});
+        };
         this.currentRivers.forEach((river) => {
             let x = river.loc.i * SPRITE_SIZE + SPRITE_SIZE/2;
             let y = river.loc.j * SPRITE_SIZE + SPRITE_SIZE/2;
@@ -132,7 +137,7 @@ export class RiverManager {
             let dy = (river.flowTo.j - river.loc.j) * SPRITE_SIZE;
             // End just inside the water tile, including diagonal corner entries.
             let overlap = river.loc.submerged || river.flowTo.submerged
-                ? 0.5 / Math.sqrt(dx * dx + dy * dy) : 0;
+                ? (detailed ? 1.05 : 0.5) / Math.sqrt(dx * dx + dy * dy) : 0;
             let start = river.loc.submerged ? 0.5 - overlap : 0;
             let end = river.flowTo.submerged ? 0.5 + overlap : 1;
             let width = detailed ? Math.min(1.75, river.width * 0.57) + bankWidth : river.width;
@@ -143,11 +148,19 @@ export class RiverManager {
                 graphics.lineStyle(width, color);
                 graphics.moveTo(startX, startY);
                 graphics.quadraticCurveTo((startX + endX) / 2 - dy * turn, (startY + endY) / 2 + dx * turn, endX, endY);
+                cap(startX, startY, width / 2);
+                cap(endX, endY, width / 2);
             } else {
                 graphics.lineStyle(width, color);
                 graphics.moveTo(startX, startY);
                 graphics.lineTo(endX, endY);
             }
         });
+        if (caps.size) {
+            graphics.lineStyle(0);
+            graphics.beginFill(color);
+            for (let {x, y, radius} of caps.values()) graphics.drawCircle(x, y, radius);
+            graphics.endFill();
+        }
     }
 }

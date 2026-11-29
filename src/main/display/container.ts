@@ -12,14 +12,13 @@ import generalInfo from '../sim/read/generalInfo';
 import { getBiome } from '../sim/util/biome';
 import { MapCamera, Point } from './camera';
 import { MapInput } from './mapInput';
-import { TerrainDetails } from './render/details';
+import { TerrainDetails, TerrainTint } from './render/details';
+import { reliefLight, slopeVector } from './render/terrainRelief';
 import * as constants from '../constant/constant';
 
 
 const SPRITE_SIZE = constants.SPRITE_SIZE;
 const MAP_PIXEL_SIZE = constants.MAP_SIZE * SPRITE_SIZE;
-const HILLSHADE_LIGHT_X = -0.7071;
-const HILLSHADE_LIGHT_Y = -0.7071;
 const HILLSHADE_STRENGTH = 0.35;
 
 
@@ -28,7 +27,8 @@ export class MapContainer {
     private mapContainer = new PIXI.Container();
     private riverLayer = new PIXI.Container();
     private selection = new PIXI.Graphics();
-    private details = new TerrainDetails();
+    private middleTerrain = new TerrainDetails('middle');
+    private details = new TerrainDetails('close', () => this.requestRender());
     private terrain = document.createElement('canvas');
     private terrainContext: CanvasRenderingContext2D;
     private terrainPixels: ImageData;
@@ -46,7 +46,7 @@ export class MapContainer {
     private brushTimer: number | null = null;
     private brushRadius = 15;
     private brushEnabled = false;
-    private showDetails = true;
+    private terrainTint: TerrainTint = 'terrain';
     private frame: number | null = null;
     private inspectorDirty = true;
 
@@ -64,7 +64,7 @@ export class MapContainer {
             view: canvas, antialias: true, autoStart: false, backgroundColor: 0x111c19,
             autoDensity: true, resolution: Math.min(window.devicePixelRatio || 1, 2),
         });
-        this.mapContainer.addChild(this.terrainSprite, this.details.layer, this.riverLayer, this.selection);
+        this.mapContainer.addChild(this.terrainSprite, this.middleTerrain.layer, this.details.layer, this.riverLayer, this.selection);
         this.app.stage.addChild(this.mapContainer);
         this.input = new MapInput(canvas, this.camera, {
             changed: () => this.requestRender(),
@@ -89,7 +89,6 @@ export class MapContainer {
         this.terrain.width = this.terrain.height = sim.size;
         this.terrainPixels = this.terrainContext.createImageData(sim.size, sim.size);
         this.terrainSprite.scale.set(SPRITE_SIZE);
-        this.details.clear();
         this.riverManager.clear();
         this.camera.setMapSize(sim.size * SPRITE_SIZE);
         dataStore.setGeneralInfo(generalInfo(sim));
@@ -186,7 +185,6 @@ export class MapContainer {
     renderRivers(sim: Sim): void {
         this.riverManager.getRivers(sim);
         this.riverManager.draw(this.riverLayer);
-        this.details.clear();
         this.requestRender();
     }
 
@@ -202,11 +200,18 @@ export class MapContainer {
             if (this.simMap) {
                 let topLeft = this.camera.worldPoint(0, 0);
                 let bottomRight = this.camera.worldPoint(width, height);
-                let closeUp = scale * SPRITE_SIZE >= Math.max(16, Math.sqrt(width * height / 5500));
-                this.details.update(this.simMap, {
+                let tileSize = scale * SPRITE_SIZE;
+                let middleStart = Math.max(9, Math.sqrt(width * height / 15000));
+                let detailStart = Math.max(29, middleStart * 2.5);
+                let detailOpacity = Math.max(0, Math.min(1, (tileSize - detailStart) / 11));
+                let middleOpacity = detailOpacity === 1 ? 0 : Math.max(0, Math.min(1, (tileSize - middleStart) / 5));
+                this.terrainSprite.visible = detailOpacity < 1;
+                let bounds = {
                     left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y,
-                }, closeUp && this.showDetails);
-                this.riverManager.setDetailed(closeUp && this.showDetails, this.riverLayer);
+                };
+                this.middleTerrain.update(this.simMap, this.terrainPixels, bounds, middleOpacity, this.terrainTint);
+                this.details.update(this.simMap, this.terrainPixels, bounds, detailOpacity, this.terrainTint);
+                this.riverManager.setDetailed(detailOpacity >= 0.5, this.riverLayer);
                 this.drawSelection();
                 if (this.inspectorDirty) {
                     this.inspectorDirty = false;
@@ -233,19 +238,17 @@ export class MapContainer {
         }
     }
 
-    private paintTerrain(colorAt: (square: Square) => number): void {
+    private paintTerrain(colorAt: (square: Square, index: number) => number): void {
         let pixels = this.terrainPixels.data;
         for (let i = 0; i < this.simSize; i++) {
             for (let j = 0; j < this.simSize; j++) {
-                let color = colorAt(this.simMap[i][j]);
-                let index = (j * this.simSize + i) * 4;
-                pixels[index] = (color >> 16) & 255;
-                pixels[index + 1] = (color >> 8) & 255;
-                pixels[index + 2] = color & 255;
-                pixels[index + 3] = 255;
+                let index = j * this.simSize + i;
+                this.writeTerrainPixel(pixels, index, colorAt(this.simMap[i][j], index));
             }
         }
         this.terrainContext.putImageData(this.terrainPixels, 0, 0);
+        this.middleTerrain.clear();
+        this.details.clear();
         let texture = this.terrainSprite.texture;
         // The canvas keeps the same texture when a new watershed is generated.
         texture.baseTexture.setRealSize(this.simSize, this.simSize);
@@ -253,8 +256,16 @@ export class MapContainer {
         this.requestRender();
     }
 
+    private writeTerrainPixel(pixels: Uint8ClampedArray, index: number, color: number): void {
+        let offset = index * 4;
+        pixels[offset] = (color >> 16) & 255;
+        pixels[offset + 1] = (color >> 8) & 255;
+        pixels[offset + 2] = color & 255;
+        pixels[offset + 3] = 255;
+    }
+
     createColorMap(mapType = 'base'): void {
-        this.showDetails = mapType === 'base';
+        this.terrainTint = mapType === 'base' ? 'terrain' : 'continuous';
         this.paintTerrain(square => {
             let color = this.getBaseTint(mapType, square);
             return SpriteUtil.getColorCode(color[0], color[1], color[2]);
@@ -329,13 +340,25 @@ export class MapContainer {
     }
 
     createAlphaColorMap(baseMapType: string, alphaMapType: string): void {
-        const isBasinBoundary = alphaMapType === 'basin' ? basinBoundaryTest(this.sim.superBasins) : undefined;
-        this.showDetails = false;
+        if (alphaMapType === 'basin') {
+            const isBasinBoundary = basinBoundaryTest(this.sim.superBasins);
+            const colors = this.terrainContext.createImageData(this.simSize, this.simSize);
+            const edges = new Uint8Array(this.simSize * this.simSize);
+            this.terrainTint = {colors, edges};
+            this.paintTerrain((square, index) => {
+                let base = this.getBaseTint(baseMapType, square);
+                let neutral = SpriteUtil.alphaBlend([100, 100, 100], base, COLOR.OVERLAY_ALPHA);
+                this.writeTerrainPixel(colors.data, index, neutral);
+                if (!isBasinBoundary(square.edgeOf)) return neutral;
+                edges[index] = 1;
+                return SpriteUtil.alphaBlend([200, 0, 0], base, COLOR.OVERLAY_ALPHA);
+            });
+            return;
+        }
+        this.terrainTint = 'continuous';
         this.paintTerrain(square => {
             let baseColor = this.getBaseTint(baseMapType, square);
-            let alphaColor = isBasinBoundary
-                ? (isBasinBoundary(square.edgeOf) ? [200, 0, 0] : [100, 100, 100])
-                : this.getAlphaTint(alphaMapType, square);
+            let alphaColor = this.getAlphaTint(alphaMapType, square);
             let alpha = alphaMapType === 'flora' ? 0.4 : COLOR.OVERLAY_ALPHA;
             if (alphaMapType === 'sedimentation') {
                 let sedimentation = square.flow.currentSedimentation > 0
@@ -360,38 +383,7 @@ export class MapContainer {
     }
 
     applyHillshade(color: number[], square: Square): number[] {
-        let slope = this.getSlopeVector(square);
-        let magnitude = Math.sqrt(slope.x * slope.x + slope.y * slope.y);
-        if (magnitude <= 0) {
-            return color;
-        }
-        let uphillX = slope.x / magnitude;
-        let uphillY = slope.y / magnitude;
-        let alignment = uphillX * HILLSHADE_LIGHT_X + uphillY * HILLSHADE_LIGHT_Y;
-        let relief = Math.min(1, magnitude / 50);
-        let brightness = 1 + alignment * HILLSHADE_STRENGTH * relief;
+        let brightness = 1 + reliefLight(slopeVector(this.simMap, square)) * HILLSHADE_STRENGTH;
         return color.map((channel) => Math.max(0, Math.min(255, Math.floor(channel * brightness))));
-    }
-
-    getSlopeVector(square: Square): {x: number, y: number} {
-        let altitudeAt = (di: number, dj: number): number => {
-            let i = Math.max(0, Math.min(this.simSize - 1, square.i + di));
-            let j = Math.max(0, Math.min(this.simSize - 1, square.j + dj));
-            return this.simMap[i][j].altitude;
-        };
-
-        let nw = altitudeAt(-1, -1);
-        let n = altitudeAt(0, -1);
-        let ne = altitudeAt(1, -1);
-        let w = altitudeAt(-1, 0);
-        let e = altitudeAt(1, 0);
-        let sw = altitudeAt(-1, 1);
-        let s = altitudeAt(0, 1);
-        let se = altitudeAt(1, 1);
-
-        return {
-            x: ((ne + 2 * e + se) - (nw + 2 * w + sw)) / 8,
-            y: ((sw + 2 * s + se) - (nw + 2 * n + ne)) / 8,
-        };
     }
 }
