@@ -209,8 +209,8 @@ export class MapContainer {
                 let bounds = {
                     left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y,
                 };
-                this.middleTerrain.update(this.simMap, bounds, middleOpacity);
-                let riverTerrain = close ? this.riverManager.getTerrain() : null;
+                let riverTerrain = close || middleOpacity > 0 ? this.riverManager.getTerrain() : null;
+                this.middleTerrain.update(this.simMap, bounds, middleOpacity, riverTerrain);
                 this.details.update(this.simMap, bounds, Number(close), riverTerrain);
                 this.riverManager.setView(close ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
                     this.riverLayer, scale, bounds, middleOpacity);

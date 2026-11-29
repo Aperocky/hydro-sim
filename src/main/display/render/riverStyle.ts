@@ -2,39 +2,27 @@ import * as PIXI from 'pixi.js';
 import { Square } from '../../components/square';
 import { Point } from '../camera';
 import { Reach, sampleReach } from './riverGeometry';
-import { colorCode, lakeColor, MARSH_SHALLOWS, MARSH_WATER, SHALLOW_WATER, WATER_BANK } from './waterPalette';
+import { lakeColor } from './waterPalette';
 
 const RIVER_WATER = 0x3d7c8b;
 const MIDDLE_WATER = 0x10a5f5;
-const SHALLOWS = colorCode(SHALLOW_WATER);
-const BANK = colorCode(WATER_BANK);
-const WETLAND_EDGE = colorCode(MARSH_SHALLOWS);
-const WETLAND_WATER = colorCode(MARSH_WATER);
-
-type Stroke = {color: number; width: number; opacity: number; water?: boolean};
-export const RIVER_PASSES = ['bank', 'shallows', 'water', 'riffles'] as const;
+type Stroke = {color: number; width: number; opacity: number};
+export const RIVER_PASSES = ['marsh water', 'water', 'riffles'] as const;
 export type RiverPass = typeof RIVER_PASSES[number];
 
 export function drawRiverReaches(graphics: PIXI.Graphics, reaches: Reach[], detailed: boolean, pass: RiverPass): void {
     switch (pass) {
-        case 'bank':
+        case 'marsh water':
             drawRiverStroke(graphics, reaches, reach => ({
-                color: blendColor(BANK, WETLAND_EDGE, reach.marsh),
-                width: reach.river.width + Math.min(0.36, reach.river.width * 0.54) * (1 + reach.marsh * 0.6),
-                opacity: 0.43 - reach.marsh * 0.23,
-            }), true);
-            break;
-        case 'shallows':
-            drawRiverStroke(graphics, reaches, reach => ({
-                color: blendColor(SHALLOWS, WETLAND_EDGE, reach.marsh),
-                width: reach.river.width + Math.min(0.18, reach.river.width * 0.29) * (1 + reach.marsh),
-                opacity: 0.79 - reach.marsh * 0.40,
+                color: RIVER_WATER,
+                width: reach.river.width + Math.min(0.34, reach.river.width * 0.34) * reach.marsh,
+                opacity: reach.marsh * 0.24,
             }), true);
             break;
         case 'water':
             drawRiverStroke(graphics, reaches, reach => ({
-                color: detailed ? blendColor(RIVER_WATER, WETLAND_WATER, reach.marsh) : MIDDLE_WATER,
-                width: reach.river.width, opacity: 1, water: true,
+                color: detailed ? RIVER_WATER : MIDDLE_WATER,
+                width: reach.river.width, opacity: detailed ? 1 - reach.marsh * 0.22 : 1,
             }), detailed);
             break;
         case 'riffles':
@@ -48,6 +36,7 @@ function drawRiverStroke(graphics: PIXI.Graphics, reaches: Reach[], style: (reac
     for (let reach of reaches) {
         let {loc, flowTo} = reach.river;
         let stroke = style(reach);
+        if (!stroke.opacity) continue;
         if (detailed && (loc.submerged || flowTo.submerged)) {
             drawMouth(graphics, reach, stroke);
         } else {
@@ -83,18 +72,16 @@ function drawMouth(graphics: PIXI.Graphics, reach: Reach, stroke: Stroke): void 
         graphics.bezierCurveTo(a.point.x + handle * a.velocity.x, a.point.y + handle * a.velocity.y,
             b.point.x - handle * b.velocity.x, b.point.y - handle * b.velocity.y, b.point.x, b.point.y);
     }
-    let water = stroke.water;
-    let fadeStart = water ? 0.48 : 0.42;
-    let fadeEnd = water ? 1 : 0.79;
+    let fadeStart = 0.48;
     part(0, fadeStart + 0.02, stroke.width, stroke.color, stroke.opacity);
     let steps = 9;
     for (let i = 0; i < steps; i++) {
         let fraction = (i + 0.5) / steps;
         let fade = fraction * fraction * (3 - 2 * fraction);
-        let from = fadeStart + i / steps * (fadeEnd - fadeStart);
-        let to = Math.min(fadeEnd, from + (fadeEnd - fadeStart) / steps + 0.013);
-        let width = stroke.width * (1 + fade * (water ? 0.16 : -0.30));
-        let color = water ? blendColor(stroke.color, lake, fade) : stroke.color;
+        let from = fadeStart + i / steps * (1 - fadeStart);
+        let to = Math.min(1, from + (1 - fadeStart) / steps + 0.013);
+        let width = stroke.width * (1 + fade * 0.16);
+        let color = blendColor(stroke.color, lake, fade);
         part(from, to, width, color, stroke.opacity * (1 - fade));
     }
 }

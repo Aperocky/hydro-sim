@@ -134,7 +134,7 @@ export class TerrainDetails {
             context.drawImage(ground, 0, 0, surface.width, surface.height);
             if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, rivers);
         } else {
-            drawMiddleTerrain(context, map, startI, startJ, width, height);
+            drawMiddleTerrain(context, map, startI, startJ, width, height, rivers);
         }
 
         let sprite = new PIXI.Sprite(PIXI.Texture.from(surface, {scaleMode: PIXI.SCALE_MODES.LINEAR}));
@@ -148,10 +148,6 @@ export class TerrainDetails {
         let surface = canvas(width * GROUND_RESOLUTION, height * GROUND_RESOLUTION);
         let context = surface.getContext('2d');
         let image = context.createImageData(surface.width, surface.height);
-        let relief = rivers ? canvas(surface.width, surface.height) : null;
-        let reliefContext = relief?.getContext('2d');
-        let land = rivers?.paint(reliefContext, startI, startJ, width, height, GROUND_RESOLUTION)
-            ? context.createImageData(surface.width, surface.height) : null;
 
         // Samples are centered on tiles. A one-tile border keeps interpolation
         // identical where two chunks meet.
@@ -189,34 +185,30 @@ export class TerrainDetails {
                 let coast = wet + patch * mix(0.055, 0.13, wetlandFringe);
                 let feather = wetlandFringe * 0.20;
                 let water = smooth((coast - 0.43 + feather) / (0.14 + feather * 2));
-                let bank = smooth(1 - Math.abs(coast - 0.36) / mix(0.19, 0.37, wetlandFringe)) * 0.27;
+                let shore = smooth(1 - Math.abs(coast - 0.39) / 0.19);
+                let mouth = shore > 0 || (coast > 0.4 && coast < 0.78)
+                    ? rivers?.mouthCoverage((wx + 0.5) / GROUND_RESOLUTION, (wy + 0.5) / GROUND_RESOLUTION) ?? 0 : 0;
+                let dryShore = (1 - smooth(marsh * 3.5)) * (1 - mouth);
+                let bank = shore * dryShore * 0.93;
                 let depth = wet > 0 && water > 0 ? (a.depth * ab + b.depth * bb + c.depth * cb + d.depth * db) / wet : 0;
                 let deep = smooth(coast) * waterDepthShade(depth);
                 let ripple = water > 0 ? Math.sin(wy * 1.07 + Math.sin(wx * 0.21)) * 2 : 0;
-                let shallows = smooth(1 - Math.abs(coast - 0.66) / 0.16) * 0.32;
+                let shallows = smooth(1 - Math.abs(coast - 0.60) / 0.18) * 0.56 * dryShore;
                 let offset = (y * surface.width + x) * 4;
                 for (let channel = 0; channel < 3; channel++) {
                     let ground = a.ground[channel] * ab + b.ground[channel] * bb + c.ground[channel] * cb + d.ground[channel] * db;
                     let shallowColor = mix(SHALLOW_WATER[channel], MARSH_SHALLOWS[channel], wetlandFringe);
                     let deepColor = mix(DEEP_WATER[channel], MARSH_WATER[channel], wetlandFringe);
                     let lake = mix(mix(shallowColor, deepColor, deep), shallowColor, shallows);
-                    let land = mix(ground, mix(WATER_BANK[channel], MARSH_SHALLOWS[channel], wetlandFringe), bank);
+                    let land = mix(ground, WATER_BANK[channel], bank);
                     let moss = marsh * Math.max(0, patch);
                     land = mix(land, MARSH_WATER[channel], moss * 0.6);
                     image.data[offset + channel] = mix(land + grain * 13 + patch * 10, lake + ripple + grain * 5, water);
                 }
                 image.data[offset + 3] = 255;
-                if (land) land.data[offset + 3] = 255 * (1 - water);
             }
         }
         context.putImageData(image, 0, 0);
-        if (land) {
-            let mask = canvas(surface.width, surface.height);
-            mask.getContext('2d').putImageData(land, 0, 0);
-            reliefContext.globalCompositeOperation = 'destination-in';
-            reliefContext.drawImage(mask, 0, 0);
-            context.drawImage(relief, 0, 0);
-        }
         return surface;
     }
 

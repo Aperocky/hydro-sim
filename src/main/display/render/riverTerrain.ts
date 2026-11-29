@@ -3,6 +3,7 @@ import { Point } from '../camera';
 import { Reach, sampleReach } from './riverGeometry';
 
 type Bank = {reach: Reach; points: Point[]};
+type Mouth = {point: Point; radius: number};
 
 function distanceToBank(bank: Bank, x: number, y: number): number {
     let nearest = Infinity;
@@ -17,11 +18,11 @@ function distanceToBank(bank: Bank, x: number, y: number): number {
 
 export class RiverTerrain {
     private tiles = new Map<string, Bank[]>();
+    private mouths = new Map<string, Mouth[]>();
 
     constructor(reaches: Reach[]) {
         for (let reach of reaches) {
-            // These channels are visible throughout close zoom. Hairline streams use the
-            // same curved banks, without rebuilding terrain textures as they fade in.
+            // Ground clearance stays stable while hairline streams fade in.
             if (reach.river.width < 0.21) continue;
             let {loc, flowTo, width} = reach.river;
             let start = loc.submerged ? 0.46 : 0;
@@ -41,7 +42,37 @@ export class RiverTerrain {
                     banks.push(bank);
                 }
             }
+            if (loc.submerged || flowTo.submerged) {
+                this.addMouth({point: sampleReach(reach, loc.submerged ? 0.44 : 0.56).point, radius: width / 2 + 1});
+            }
         }
+    }
+
+    private addMouth(mouth: Mouth): void {
+        let {point, radius} = mouth;
+        let left = Math.floor((point.x - radius) / SPRITE_SIZE);
+        let right = Math.floor((point.x + radius) / SPRITE_SIZE);
+        let top = Math.floor((point.y - radius) / SPRITE_SIZE);
+        let bottom = Math.floor((point.y + radius) / SPRITE_SIZE);
+        for (let x = left; x <= right; x++) {
+            for (let y = top; y <= bottom; y++) {
+                let key = x + ',' + y;
+                let mouths = this.mouths.get(key) ?? [];
+                if (!mouths.length) this.mouths.set(key, mouths);
+                mouths.push(mouth);
+            }
+        }
+    }
+
+    mouthCoverage(x: number, y: number): number {
+        let nearby = this.mouths.get(Math.floor(x) + ',' + Math.floor(y));
+        let coverage = 0;
+        for (let {point, radius} of nearby ?? []) {
+            let distance = Math.hypot(x * SPRITE_SIZE - point.x, y * SPRITE_SIZE - point.y);
+            let t = Math.max(0, Math.min(1, (1 - distance / radius) * 2.5));
+            coverage = Math.max(coverage, t * t * (3 - 2 * t));
+        }
+        return coverage;
     }
 
     distanceFromChannel(x: number, y: number): number {
@@ -55,35 +86,4 @@ export class RiverTerrain {
         return this.distanceFromChannel(x, y) >= Math.min(0.9, size * SPRITE_SIZE * 0.3);
     }
 
-    paint(context: CanvasRenderingContext2D, i: number, j: number, width: number, height: number, resolution: number): boolean {
-        let banks = new Set<Bank>();
-        for (let x = i; x < i + width; x++) {
-            for (let y = j; y < j + height; y++) {
-                this.tiles.get(x + ',' + y)?.forEach(bank => banks.add(bank));
-            }
-        }
-        if (!banks.size) return false;
-
-        context.save();
-        context.scale(resolution / SPRITE_SIZE, resolution / SPRITE_SIZE);
-        context.translate(-i * SPRITE_SIZE, -j * SPRITE_SIZE);
-        context.lineCap = context.lineJoin = 'round';
-        const edges = [
-            {spread: 1.55, y: 0.14, color: 'rgba(37, 45, 30, 0.12)', wet: 'rgba(63, 91, 62, 0.13)'},
-            {spread: 1.04, y: -0.09, color: 'rgba(188, 168, 119, 0.23)', wet: 'rgba(89, 127, 81, 0.28)'},
-            {spread: 0.48, y: 0.04, color: 'rgba(62, 50, 36, 0.28)', wet: 'rgba(45, 84, 71, 0.26)'},
-        ];
-        for (let edge of edges) {
-            for (let {reach, points} of banks) {
-                context.strokeStyle = reach.marsh ? edge.wet : edge.color;
-                context.lineWidth = reach.river.width + edge.spread * Math.min(1, 0.32 + reach.river.width * 0.62) * (1 + reach.marsh * 0.32);
-                context.beginPath();
-                context.moveTo(points[0].x, points[0].y + edge.y);
-                for (let point of points.slice(1)) context.lineTo(point.x, point.y + edge.y);
-                context.stroke();
-            }
-        }
-        context.restore();
-        return true;
-    }
 }

@@ -1,4 +1,6 @@
 import { Square } from '../../components/square';
+import { Biome, getBiome } from '../../sim/util/biome';
+import { RiverTerrain } from './riverTerrain';
 import { CARDINAL_EDGES, downhillFaces, reliefLight, slopeVector } from './terrainRelief';
 
 export const MIDDLE_TILE_SIZE = 12;
@@ -20,7 +22,7 @@ function createSurfaceStamps(): HTMLCanvasElement[] {
 }
 
 export function drawMiddleTerrain(context: CanvasRenderingContext2D, map: Square[][],
-    startI: number, startJ: number, width: number, height: number): void {
+    startI: number, startJ: number, width: number, height: number, rivers: RiverTerrain | null): void {
     if (!surfaceStamps) surfaceStamps = createSurfaceStamps();
     context.save();
     context.scale(MIDDLE_TILE_SIZE, MIDDLE_TILE_SIZE);
@@ -36,7 +38,8 @@ export function drawMiddleTerrain(context: CanvasRenderingContext2D, map: Square
             for (let [index, {di, dj, angle}] of CARDINAL_EDGES.entries()) {
                 let neighbor = map[square.i + di]?.[square.j + dj];
                 if (!neighbor) continue;
-                let shore = square.submerged && !neighbor.submerged;
+                let shore = square.submerged && !neighbor.submerged && getBiome(neighbor) !== Biome.Marsh
+                    ? 1 - (rivers?.mouthCoverage(square.i + 0.5 + di * 0.5, square.j + 0.5 + dj * 0.5) ?? 0) : 0;
                 let drop = faces?.[index];
                 if (shore || drop) drawEdge(context, i, j, angle, shore, drop || 0);
             }
@@ -61,13 +64,13 @@ function drawSlope(context: CanvasRenderingContext2D, i: number, j: number, map:
     context.fillRect(i, j, 1, 1);
 }
 
-function drawEdge(context: CanvasRenderingContext2D, i: number, j: number, angle: number, shore: boolean, drop: number): void {
+function drawEdge(context: CanvasRenderingContext2D, i: number, j: number, angle: number, shore: number, drop: number): void {
     context.save();
     context.translate(i + 0.5, j + 0.5);
     context.rotate(angle);
     if (shore) {
         let shallows = context.createLinearGradient(0, -0.5, 0, -0.31);
-        shallows.addColorStop(0, 'rgba(220, 247, 225, 0.4)');
+        shallows.addColorStop(0, `rgba(220, 247, 225, ${0.4 * shore})`);
         shallows.addColorStop(1, 'rgba(220, 247, 225, 0)');
         context.fillStyle = shallows;
         context.fillRect(-0.5, -0.5, 1, 0.19);

@@ -233,3 +233,15 @@ test('a marsh along a river bank affects adjacent reaches', () => {
     sim.map[0][1].flow.aquiferDrain = 120_000;
     expect(curveReaches([line], sim.map)[0].marsh).toBeGreaterThan(0);
 });
+
+test('the lake shoreline fades only near a connected river mouth', () => {
+    let sim = shorelineScene();
+    let from = sim.map[0][1], to = sim.map[1][1];
+    let line = {loc: from, flowTo: to, width: 1.4};
+    expect(new RiverTerrain(curveReaches([line])).mouthCoverage(1, 1.5)).toBe(0);
+    to.submerged = true;
+    let mouth = new RiverTerrain(curveReaches([line]));
+    expect(mouth.mouthCoverage(1, 1.5)).toBe(1);
+    expect(mouth.mouthCoverage(1, 1.75)).toBeGreaterThan(0);
+    expect(mouth.mouthCoverage(1, 2)).toBe(0);
+});
