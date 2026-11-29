@@ -16,10 +16,24 @@ export function woodlandAppearance(precipitation: number, altitude: number, slop
     let density = (0.45 + 2.35 * wet) * (1 - 0.79 * exposed) * (1 - 0.78 * high);
     let ground = DRY_WOODLAND.map((channel, i) => {
         let earth = channel + (WET_WOODLAND[i] - channel) * wet;
-        let rock = earth + (EXPOSED_ROCK[i] - earth) * exposed * 0.78;
-        return rock + (PALE_UPLAND[i] - rock) * high * 0.92;
+        return earth + (EXPOSED_ROCK[i] - earth) * exposed * 0.78;
     }) as Color;
     return {density, ground, exposed};
+}
+
+export function uplandGround(ground: Color, altitude: number): Color {
+    let pale = smooth((altitude - 1450) / 1350) * 0.92;
+    if (pale === 0) return ground;
+    return ground.map((channel, i) => channel + (PALE_UPLAND[i] - channel) * pale) as Color;
+}
+
+export function duneRelief(x: number, y: number): number {
+    let drift = Math.sin(x * 0.055 + y * 0.043) * 1.18 + Math.sin(y * 0.10 - x * 0.031) * 0.74;
+    let ridge = x * 0.14 + y * 0.26 + drift;
+    let stoss = Math.cos(ridge);
+    let slip = Math.max(0, Math.sin(ridge + 0.76)) ** 5;
+    let amplitude = 0.74 + 0.26 * Math.sin(x * 0.084 - y * 0.048);
+    return (stoss * 15 - slip * 16) * amplitude;
 }
 
 const SALT_SIZE = 112;

@@ -4,29 +4,19 @@ import { RiverOutflow } from '../../components/flow';
 import { Square, SquareUtil } from '../../components/square';
 import * as constants from '../../constant/constant';
 import { curveReaches, Reach, RiverLine, WorldBounds } from './riverGeometry';
-import { drawRiverReaches, RIVER_PASSES, RiverPass } from './riverStyle';
-import { channelWidth, streamOpacity } from './riverScale';
+import { drawOverviewRivers, drawRiverReaches, RIVER_PASSES, RiverPass } from './riverStyle';
+import { channelWidth, overviewWidth, streamOpacity } from './riverScale';
 import { RiverTerrain } from './riverTerrain';
 
 
 const SPRITE_SIZE = constants.SPRITE_SIZE;
 const VOLUME_START = 30000000;
-const VOLUME_ONE_PIXEL = 100000000;
-const VOLUME_MAX_WIDTH = 5000000000;
-const WIDTH_EXPONENT = Math.log(SPRITE_SIZE) / Math.log(VOLUME_MAX_WIDTH / VOLUME_ONE_PIXEL);
 const DETAIL_MIN_FLOW = 10_000_000;
 const CHUNK_SIZE = 16;
 const WIDTH_STEP = 1.24;
 
 
 type RiverView = 'overview' | 'middle' | 'close';
-
-
-function getLineWidth(volume: number): number {
-    // Constant percentage growth: each doubling of flow adds about 28% width.
-    if (volume >= VOLUME_MAX_WIDTH) return SPRITE_SIZE;
-    return Math.pow(volume / VOLUME_ONE_PIXEL, WIDTH_EXPONENT);
-}
 
 
 export class RiverManager {
@@ -61,7 +51,7 @@ export class RiverManager {
     getRivers(sim: Sim) {
         this.resetDetail();
         this.sim = sim;
-        this.currentRivers = this.collectRivers(sim, VOLUME_START, volume => Math.max(0.4, getLineWidth(volume)), true);
+        this.currentRivers = this.collectRivers(sim, VOLUME_START, overviewWidth, true);
     }
 
     private collectRivers(sim: Sim, minimum: number, widthOf: (volume: number) => number, keepContinuations = false): RiverLine[] {
@@ -78,7 +68,7 @@ export class RiverManager {
             // Lake tiles already supply the connection when both ends are water.
             if (square.submerged && flowTo.submerged) return;
             drawn.add(key);
-            rivers.push({loc: square, flowTo, width: widthOf(outflow.volume)});
+            rivers.push({loc: square, flowTo, width: widthOf(outflow.volume), volume: outflow.volume});
             if (keepContinuations && !flowTo.submerged) continuation.push(flowTo);
         };
         for (let row of sim.map) {
@@ -118,7 +108,7 @@ export class RiverManager {
                     bestAlignment = alignment;
                 }
             });
-            if (shore) rivers.push({loc: shore, flowTo: hold, width: widthOf(outlet.volume)});
+            if (shore) rivers.push({loc: shore, flowTo: hold, width: widthOf(outlet.volume), volume: outlet.volume});
         }
         return rivers;
     }
@@ -126,19 +116,7 @@ export class RiverManager {
     draw(mapContainer: PIXI.Container) {
         this.graphics.clear();
 
-        for (let {loc, flowTo, width} of this.currentRivers) {
-            let x = (loc.i + 0.5) * SPRITE_SIZE;
-            let y = (loc.j + 0.5) * SPRITE_SIZE;
-            let dx = (flowTo.i - loc.i) * SPRITE_SIZE;
-            let dy = (flowTo.j - loc.j) * SPRITE_SIZE;
-            // End just inside the water tile, including diagonal corner entries.
-            let overlap = loc.submerged || flowTo.submerged ? 0.5 / Math.sqrt(dx * dx + dy * dy) : 0;
-            let start = loc.submerged ? 0.5 - overlap : 0;
-            let end = flowTo.submerged ? 0.5 + overlap : 1;
-            this.graphics.lineStyle(width, 0x10a5f5);
-            this.graphics.moveTo(x + dx * start, y + dy * start);
-            this.graphics.lineTo(x + dx * end, y + dy * end);
-        }
+        drawOverviewRivers(this.graphics, this.currentRivers);
         if (this.graphics.parent !== mapContainer) mapContainer.addChild(this.graphics);
     }
 
@@ -215,7 +193,7 @@ export class RiverManager {
             let opacity = streamOpacity(projectedWidth);
             let parts = rendered.get(band);
             if (!parts && opacity > 0) {
-                let passes = detailed ? RIVER_PASSES : ['water', 'riffles'] as const;
+                let passes = detailed ? RIVER_PASSES : ['shore', 'water', 'riffles'] as const;
                 parts = passes.map(pass => {
                     let graphics = new PIXI.Graphics();
                     drawRiverReaches(graphics, reaches, detailed, pass);

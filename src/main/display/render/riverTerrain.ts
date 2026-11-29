@@ -22,8 +22,6 @@ export class RiverTerrain {
 
     constructor(reaches: Reach[]) {
         for (let reach of reaches) {
-            // Ground clearance stays stable while hairline streams fade in.
-            if (reach.river.width < 0.21) continue;
             let {loc, flowTo, width} = reach.river;
             let start = loc.submerged ? 0.46 : 0;
             let end = flowTo.submerged ? 0.54 : 1;

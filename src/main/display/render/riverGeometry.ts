@@ -4,7 +4,7 @@ import { Point } from '../camera';
 import { Biome, getBiome } from '../../sim/util/biome';
 import { CARDINAL_EDGES } from './terrainRelief';
 
-export type RiverLine = {loc: Square; flowTo: Square; width: number};
+export type RiverLine = {loc: Square; flowTo: Square; width: number; volume: number};
 export type WorldBounds = {left: number; top: number; right: number; bottom: number};
 export type Reach = {
     river: RiverLine;
@@ -36,6 +36,10 @@ function shorePoint(square: Square, toward: Point, offset: number): Point {
 
 function waterLevel(square: Square): number {
     return square.altitude + (square.submerged ? square.depth : 0);
+}
+
+export function reachGradient({loc, flowTo}: RiverLine, distance: number): number {
+    return Math.max(0, (waterLevel(loc) - waterLevel(flowTo)) / distance);
 }
 
 export function curveReaches(rivers: RiverLine[], map?: Square[][]): Reach[] {
@@ -87,7 +91,7 @@ export function curveReaches(rivers: RiverLine[], map?: Square[][]): Reach[] {
             river, start, end,
             controlFrom: {x: start.x + from.x * handle, y: start.y + from.y * handle},
             controlTo: {x: end.x - to.x * handle, y: end.y - to.y * handle},
-            gradient: Math.max(0, (waterLevel(loc) - waterLevel(flowTo)) / distance),
+            gradient: reachGradient(river, distance),
             marsh: (marshFrom + marshTo) / 2, marshFrom, marshTo,
         };
     });
