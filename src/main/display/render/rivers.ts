@@ -52,7 +52,14 @@ export class RiverManager {
         this.resetDetail();
     }
 
+    destroy(): void {
+        this.clear();
+        this.detailLayer?.destroy({children: true});
+        this.graphics.destroy();
+    }
+
     getRivers(sim: Sim) {
+        this.resetDetail();
         this.sim = sim;
         this.currentRivers = this.collectRivers(sim, VOLUME_START, volume => Math.max(0.4, getLineWidth(volume)), true);
     }
@@ -118,7 +125,6 @@ export class RiverManager {
 
     draw(mapContainer: PIXI.Container) {
         this.graphics.clear();
-        this.resetDetail();
 
         for (let {loc, flowTo, width} of this.currentRivers) {
             let x = (loc.i + 0.5) * SPRITE_SIZE;

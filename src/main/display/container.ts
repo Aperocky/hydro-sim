@@ -43,6 +43,7 @@ export class MapContainer {
     private camera = new MapCamera(MAP_PIXEL_SIZE);
     private input: MapInput;
     private riverManager = new RiverManager();
+    private displayedRivers: RiverManager | null = null;
     private sim: Sim;
     private simMap: Square[][];
     private simSize: number;
@@ -95,7 +96,8 @@ export class MapContainer {
         this.terrain.width = this.terrain.height = sim.size;
         this.terrainPixels = this.terrainContext.createImageData(sim.size, sim.size);
         this.terrainSprite.scale.set(SPRITE_SIZE);
-        this.riverManager.clear();
+        this.middleTerrain.clear();
+        this.details.clear();
         this.camera.setMapSize(sim.size * SPRITE_SIZE);
         dataStore.setGeneralInfo(generalInfo(sim));
         this.renderRivers(sim);
@@ -189,10 +191,11 @@ export class MapContainer {
     }
 
     renderRivers(sim: Sim): void {
+        if (this.riverManager !== this.displayedRivers) this.riverManager.destroy();
+        this.riverManager = new RiverManager();
         this.riverManager.getRivers(sim);
-        this.riverManager.draw(this.riverLayer);
-        this.middleTerrain.clear();
-        this.details.clear();
+        this.middleTerrain.invalidateChunks();
+        this.details.invalidateChunks();
         this.requestRender();
     }
 
@@ -220,12 +223,21 @@ export class MapContainer {
                 let riverTerrain = warmMiddle ? this.riverManager.getTerrain() : null;
                 let detailReady = this.details.update(this.simMap, bounds, Number(wantsDetail),
                     riverTerrain, undefined, warmDetail);
-                let close = wantsDetail && detailReady;
+                let close = wantsDetail && this.details.layer.visible;
                 let middleReady = this.middleTerrain.update(this.simMap, bounds, close ? 0 : middleFade,
                     riverTerrain, this.middlePalette, warmMiddle && !close);
-                let middleOpacity = !close && middleReady ? middleFade : 0;
+                let middleOpacity = !close && this.middleTerrain.layer.visible ? middleFade : 0;
                 this.terrainSprite.visible = !close && middleOpacity < 1;
-                this.riverManager.setView(close ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
+                // Keep rivers from the same turn as the terrain currently on screen.
+                let waitingForTerrain = close ? !detailReady : middleOpacity > 0 && !middleReady;
+                if (!this.displayedRivers || !waitingForTerrain) {
+                    if (this.displayedRivers !== this.riverManager) {
+                        this.displayedRivers?.destroy();
+                        this.displayedRivers = this.riverManager;
+                        this.displayedRivers.draw(this.riverLayer);
+                    }
+                }
+                this.displayedRivers.setView(close ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
                     this.riverLayer, scale, bounds, middleOpacity);
                 this.drawSelection();
                 if (this.inspectorDirty) {
@@ -255,7 +267,7 @@ export class MapContainer {
 
     private paintTerrain(colorAt: (square: Square, index: number) => number, middlePalette?: MiddlePalette): void {
         this.middlePalette = middlePalette ?? {colors: this.terrainPixels};
-        this.middleTerrain.clear();
+        this.middleTerrain.invalidateChunks();
         let pixels = this.terrainPixels.data;
         for (let i = 0; i < this.simSize; i++) {
             for (let j = 0; j < this.simSize; j++) {

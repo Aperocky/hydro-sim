@@ -57,6 +57,7 @@ export class TerrainDetails {
     private atlasRequested = false;
     private atlasLoaded = false;
     private chunks = new Map<string, PIXI.Sprite>();
+    private replacements: Map<string, PIXI.Sprite> | null = null;
     private visibleChunks = '';
     private pending: {i: number; j: number; key: string}[] = [];
 
@@ -65,6 +66,22 @@ export class TerrainDetails {
     clear(): void {
         for (let sprite of this.chunks.values()) this.destroy(sprite);
         this.chunks.clear();
+        if (this.replacements) {
+            for (let sprite of this.replacements.values()) this.destroy(sprite);
+            this.replacements = null;
+        }
+        this.visibleChunks = '';
+        this.pending = [];
+    }
+
+    invalidateChunks(): void {
+        // Keep the last complete terrain frame while replacements are built.
+        if (this.replacements) {
+            for (let sprite of this.replacements.values()) this.destroy(sprite);
+            this.replacements.clear();
+        } else {
+            this.replacements = new Map();
+        }
         this.visibleChunks = '';
         this.pending = [];
     }
@@ -90,7 +107,7 @@ export class TerrainDetails {
         this.layer.alpha = opacity;
         if (opacity <= 0 && !preload) {
             this.layer.visible = false;
-            if (this.chunks.size) this.clear();
+            if (this.chunks.size || this.replacements) this.clear();
             return false;
         }
         if (this.view === 'close' && !this.atlasLoaded) {
@@ -105,6 +122,7 @@ export class TerrainDetails {
         let top = Math.max(0, Math.floor(bounds.top / size));
         let right = Math.min(lastChunk, Math.floor(bounds.right / size));
         let bottom = Math.min(lastChunk, Math.floor(bounds.bottom / size));
+        let working = this.replacements ?? this.chunks;
         let range = [left, top, right, bottom].join(',');
         if (range !== this.visibleChunks) {
             this.visibleChunks = range;
@@ -114,13 +132,13 @@ export class TerrainDetails {
                 for (let j = top; j <= bottom; j++) {
                     let key = i + ',' + j;
                     needed.add(key);
-                    if (!this.chunks.has(key)) this.pending.push({i, j, key});
+                    if (!working.has(key)) this.pending.push({i, j, key});
                 }
             }
-            for (let [key, sprite] of this.chunks) {
+            for (let [key, sprite] of working) {
                 if (needed.has(key)) continue;
                 this.destroy(sprite);
-                this.chunks.delete(key);
+                working.delete(key);
             }
         }
 
@@ -128,11 +146,27 @@ export class TerrainDetails {
         while (this.pending.length && performance.now() < deadline) {
             let {i, j, key} = this.pending.pop();
             let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers, palette);
-            this.chunks.set(key, sprite);
+            sprite.visible = this.replacements === null;
+            working.set(key, sprite);
             this.layer.addChild(sprite);
         }
         let ready = this.pending.length === 0;
-        this.layer.visible = opacity > 0 && ready;
+        if (ready && this.replacements) {
+            for (let sprite of this.chunks.values()) this.destroy(sprite);
+            this.chunks = this.replacements;
+            this.replacements = null;
+            for (let sprite of this.chunks.values()) sprite.visible = true;
+        }
+        let hasCompleteFrame = ready;
+        if (this.replacements) {
+            hasCompleteFrame = true;
+            for (let i = left; i <= right && hasCompleteFrame; i++) {
+                for (let j = top; j <= bottom && hasCompleteFrame; j++) {
+                    hasCompleteFrame = this.chunks.has(i + ',' + j);
+                }
+            }
+        }
+        this.layer.visible = opacity > 0 && hasCompleteFrame;
         if (!ready) this.invalidate();
         return ready;
     }
