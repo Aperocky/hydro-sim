@@ -13,6 +13,7 @@ import { Biome, getBiome } from '../sim/util/biome';
 import { MapCamera, Point } from './camera';
 import { MapInput } from './mapInput';
 import { TerrainDetails } from './render/details';
+import { MiddlePalette } from './render/middleColors';
 import { reliefLight, slopeVector } from './render/terrainRelief';
 import * as constants from '../constant/constant';
 
@@ -32,6 +33,7 @@ export class MapContainer {
     private terrain = document.createElement('canvas');
     private terrainContext: CanvasRenderingContext2D;
     private terrainPixels: ImageData;
+    private middlePalette: MiddlePalette;
     private terrainSprite: PIXI.Sprite;
     private camera = new MapCamera(MAP_PIXEL_SIZE);
     private input: MapInput;
@@ -205,12 +207,12 @@ export class MapContainer {
                 let middleStart = Math.max(9, Math.sqrt(width * height / 15000));
                 let close = tileSize >= Math.max(34.5, middleStart * 2.5 + 5.5);
                 let middleOpacity = close ? 0 : Math.max(0, Math.min(1, (tileSize - middleStart) / 5));
-                this.terrainSprite.visible = !close;
+                this.terrainSprite.visible = !close && middleOpacity < 1;
                 let bounds = {
                     left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y,
                 };
                 let riverTerrain = close || middleOpacity > 0 ? this.riverManager.getTerrain() : null;
-                this.middleTerrain.update(this.simMap, bounds, middleOpacity, riverTerrain);
+                this.middleTerrain.update(this.simMap, bounds, middleOpacity, riverTerrain, this.middlePalette);
                 this.details.update(this.simMap, bounds, Number(close), riverTerrain);
                 this.riverManager.setView(close ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
                     this.riverLayer, scale, bounds, middleOpacity);
@@ -240,16 +242,14 @@ export class MapContainer {
         }
     }
 
-    private paintTerrain(colorAt: (square: Square) => number): void {
+    private paintTerrain(colorAt: (square: Square, index: number) => number, middlePalette?: MiddlePalette): void {
+        this.middlePalette = middlePalette ?? {colors: this.terrainPixels};
+        this.middleTerrain.clear();
         let pixels = this.terrainPixels.data;
         for (let i = 0; i < this.simSize; i++) {
             for (let j = 0; j < this.simSize; j++) {
-                let offset = (j * this.simSize + i) * 4;
-                let color = colorAt(this.simMap[i][j]);
-                pixels[offset] = (color >> 16) & 255;
-                pixels[offset + 1] = (color >> 8) & 255;
-                pixels[offset + 2] = color & 255;
-                pixels[offset + 3] = 255;
+                let index = j * this.simSize + i;
+                this.writeTerrainPixel(pixels, index, colorAt(this.simMap[i][j], index));
             }
         }
         this.terrainContext.putImageData(this.terrainPixels, 0, 0);
@@ -258,6 +258,14 @@ export class MapContainer {
         texture.baseTexture.setRealSize(this.simSize, this.simSize);
         texture.update();
         this.requestRender();
+    }
+
+    private writeTerrainPixel(pixels: Uint8ClampedArray, index: number, color: number): void {
+        let offset = index * 4;
+        pixels[offset] = (color >> 16) & 255;
+        pixels[offset + 1] = (color >> 8) & 255;
+        pixels[offset + 2] = color & 255;
+        pixels[offset + 3] = 255;
     }
 
     createColorMap(mapType = 'base'): void {
@@ -338,12 +346,23 @@ export class MapContainer {
     }
 
     createAlphaColorMap(baseMapType: string, alphaMapType: string): void {
-        const isBasinBoundary = alphaMapType === 'basin' ? basinBoundaryTest(this.sim.superBasins) : undefined;
+        if (alphaMapType === 'basin') {
+            let isBoundary = basinBoundaryTest(this.sim.superBasins);
+            let colors = this.terrainContext.createImageData(this.simSize, this.simSize);
+            let basinEdges = new Uint8Array(this.simSize * this.simSize);
+            this.paintTerrain((square, index) => {
+                let base = this.getBaseTint(baseMapType, square);
+                let neutral = SpriteUtil.alphaBlend([100, 100, 100], base, COLOR.OVERLAY_ALPHA);
+                this.writeTerrainPixel(colors.data, index, neutral);
+                if (!isBoundary(square.edgeOf)) return neutral;
+                basinEdges[index] = 1;
+                return SpriteUtil.alphaBlend([200, 0, 0], base, COLOR.OVERLAY_ALPHA);
+            }, {colors, basinEdges});
+            return;
+        }
         this.paintTerrain(square => {
             let baseColor = this.getBaseTint(baseMapType, square);
-            let alphaColor = isBasinBoundary
-                ? (isBasinBoundary(square.edgeOf) ? [200, 0, 0] : [100, 100, 100])
-                : this.getAlphaTint(alphaMapType, square);
+            let alphaColor = this.getAlphaTint(alphaMapType, square);
             let alpha = alphaMapType === 'flora' ? 0.4 : COLOR.OVERLAY_ALPHA;
             if (alphaMapType === 'sedimentation') {
                 let sedimentation = square.flow.currentSedimentation > 0

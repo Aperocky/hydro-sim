@@ -3,11 +3,13 @@ import { Square } from '../../components/square';
 import { SPRITE_SIZE } from '../../constant/constant';
 import { Biome, getBiome } from '../../sim/util/biome';
 import { drawMiddleTerrain, MIDDLE_TILE_SIZE } from './middleTerrain';
+import { MiddlePalette, paintMiddleBasinEdges, paintMiddleColors } from './middleColors';
 import { CARDINAL_EDGES, downhillFaces, reliefLight, slopeVector } from './terrainRelief';
 import { forEachCrown, isCanopy, terrainRandom } from './canopy';
 import { Color, DEEP_WATER, MARSH_GROUND, MARSH_SHALLOWS, MARSH_WATER, SHALLOW_WATER, WATER_BANK, waterDepthShade } from './waterPalette';
 import { RiverTerrain } from './riverTerrain';
 import { WorldBounds } from './riverGeometry';
+import { lakeCoverage, smooth } from './surfaceSampling';
 
 const CHUNK_SIZE = 16;
 const GROUND_RESOLUTION = 12;
@@ -48,11 +50,6 @@ function mix(a: number, b: number, t: number): number {
     return a + (b - a) * t;
 }
 
-function smooth(value: number): number {
-    let t = Math.max(0, Math.min(1, value));
-    return t * t * (3 - 2 * t);
-}
-
 export class TerrainDetails {
     readonly layer = new PIXI.Container();
     private atlas: HTMLImageElement | null = null;
@@ -80,7 +77,8 @@ export class TerrainDetails {
         image.src = 'terrain-props.webp';
     }
 
-    update(map: Square[][], bounds: WorldBounds, opacity: number, rivers: RiverTerrain | null = null): void {
+    update(map: Square[][], bounds: WorldBounds, opacity: number, rivers: RiverTerrain | null = null,
+        palette?: MiddlePalette): void {
         this.layer.visible = opacity > 0;
         this.layer.alpha = opacity;
         if (!this.layer.visible) {
@@ -105,7 +103,7 @@ export class TerrainDetails {
                 let key = i + ',' + j;
                 needed.add(key);
                 if (this.chunks.has(key)) continue;
-                let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers);
+                let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers, palette);
                 this.chunks.set(key, sprite);
                 this.layer.addChild(sprite);
             }
@@ -122,19 +120,29 @@ export class TerrainDetails {
         sprite.destroy({texture: true, baseTexture: true});
     }
 
-    private drawChunk(map: Square[][], startI: number, startJ: number, rivers: RiverTerrain | null): PIXI.Sprite {
+    private drawChunk(map: Square[][], startI: number, startJ: number, rivers: RiverTerrain | null,
+        palette?: MiddlePalette): PIXI.Sprite {
         let width = Math.min(CHUNK_SIZE, map.length - startI);
         let height = Math.min(CHUNK_SIZE, map.length - startJ);
         let close = this.view === 'close';
         let resolution = close ? ART_TILE_SIZE : MIDDLE_TILE_SIZE;
         let surface = canvas(width * resolution, height * resolution);
-        let context = surface.getContext('2d', {alpha: !close});
+        let context = surface.getContext('2d', {alpha: false});
         if (close) {
             let ground = this.drawGround(map, startI, startJ, width, height, rivers);
             context.drawImage(ground, 0, 0, surface.width, surface.height);
             if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, rivers);
         } else {
-            drawMiddleTerrain(context, map, startI, startJ, width, height, rivers);
+            let dryMask = paintMiddleColors(context, map, palette, startI, startJ, width, height, resolution, rivers);
+            let relief = canvas(surface.width, surface.height);
+            let reliefContext = relief.getContext('2d');
+            drawMiddleTerrain(reliefContext, map, startI, startJ, width, height);
+            let mask = canvas(surface.width, surface.height);
+            mask.getContext('2d').putImageData(dryMask, 0, 0);
+            reliefContext.globalCompositeOperation = 'destination-in';
+            reliefContext.drawImage(mask, 0, 0);
+            context.drawImage(relief, 0, 0);
+            if (palette.basinEdges) paintMiddleBasinEdges(context, palette.basinEdges, map.length, startI, startJ, width, height, resolution);
         }
 
         let sprite = new PIXI.Sprite(PIXI.Texture.from(surface, {scaleMode: PIXI.SCALE_MODES.LINEAR}));
@@ -177,12 +185,14 @@ export class TerrainDetails {
                 let a = samples[i][j], b = samples[i + 1][j], c = samples[i][j + 1], d = samples[i + 1][j + 1];
                 let ab = (1 - u) * (1 - v), bb = u * (1 - v), cb = (1 - u) * v, db = u * v;
                 let wet = a.wet * ab + b.wet * bb + c.wet * cb + d.wet * db;
+                let coverage = lakeCoverage(wet, a.wet, b.wet, c.wet, d.wet, u, v);
                 let marsh = a.marsh * ab + b.marsh * bb + c.marsh * cb + d.marsh * db;
                 let wx = startI * GROUND_RESOLUTION + x;
                 let grain = terrainRandom(wx, wy) - 0.5;
                 let patch = Math.sin(wx * 0.16 + Math.sin(wy * 0.19)) * Math.cos(wy * 0.13 - wx * 0.06);
-                let wetlandFringe = Math.min(1, marsh * 2.45) * smooth(wet * 4);
-                let coast = wet + patch * mix(0.055, 0.13, wetlandFringe);
+                let wetlandFringe = Math.min(1, marsh * 2.45) * smooth(wet * 4)
+                    * (1 - Math.min(0.82, (coverage - wet) * 3.2));
+                let coast = coverage + patch * mix(0.055, 0.13, wetlandFringe);
                 let feather = wetlandFringe * 0.20;
                 let water = smooth((coast - 0.43 + feather) / (0.14 + feather * 2));
                 let shore = smooth(1 - Math.abs(coast - 0.39) / 0.19);
