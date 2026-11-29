@@ -20,6 +20,11 @@ import * as constants from '../constant/constant';
 
 const SPRITE_SIZE = constants.SPRITE_SIZE;
 const MAP_PIXEL_SIZE = constants.MAP_SIZE * SPRITE_SIZE;
+const MIDDLE_START_PX = 5;
+const MIDDLE_FULL_PX = 7;
+const DETAIL_START_PX = 24;
+const MIDDLE_PRELOAD_PX = 4.2;
+const DETAIL_PRELOAD_PX = 18;
 const HILLSHADE_STRENGTH = 0.35;
 
 
@@ -28,7 +33,7 @@ export class MapContainer {
     private mapContainer = new PIXI.Container();
     private riverLayer = new PIXI.Container();
     private selection = new PIXI.Graphics();
-    private middleTerrain = new TerrainDetails('middle');
+    private middleTerrain = new TerrainDetails('middle', () => this.requestRender());
     private details = new TerrainDetails('close', () => this.requestRender());
     private terrain = document.createElement('canvas');
     private terrainContext: CanvasRenderingContext2D;
@@ -204,16 +209,22 @@ export class MapContainer {
                 let topLeft = this.camera.worldPoint(0, 0);
                 let bottomRight = this.camera.worldPoint(width, height);
                 let tileSize = scale * SPRITE_SIZE;
-                let middleStart = Math.max(9, Math.sqrt(width * height / 15000));
-                let close = tileSize >= Math.max(34.5, middleStart * 2.5 + 5.5);
-                let middleOpacity = close ? 0 : Math.max(0, Math.min(1, (tileSize - middleStart) / 5));
-                this.terrainSprite.visible = !close && middleOpacity < 1;
+                let wantsDetail = tileSize >= DETAIL_START_PX;
+                let middleFade = Math.max(0, Math.min(1,
+                    (tileSize - MIDDLE_START_PX) / (MIDDLE_FULL_PX - MIDDLE_START_PX)));
                 let bounds = {
                     left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y,
                 };
-                let riverTerrain = close || middleOpacity > 0 ? this.riverManager.getTerrain() : null;
-                this.middleTerrain.update(this.simMap, bounds, middleOpacity, riverTerrain, this.middlePalette);
-                this.details.update(this.simMap, bounds, Number(close), riverTerrain);
+                let warmMiddle = tileSize >= MIDDLE_PRELOAD_PX;
+                let warmDetail = tileSize >= DETAIL_PRELOAD_PX;
+                let riverTerrain = warmMiddle ? this.riverManager.getTerrain() : null;
+                let detailReady = this.details.update(this.simMap, bounds, Number(wantsDetail),
+                    riverTerrain, undefined, warmDetail);
+                let close = wantsDetail && detailReady;
+                let middleReady = this.middleTerrain.update(this.simMap, bounds, close ? 0 : middleFade,
+                    riverTerrain, this.middlePalette, warmMiddle && !close);
+                let middleOpacity = !close && middleReady ? middleFade : 0;
+                this.terrainSprite.visible = !close && middleOpacity < 1;
                 this.riverManager.setView(close ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
                     this.riverLayer, scale, bounds, middleOpacity);
                 this.drawSelection();

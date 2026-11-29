@@ -15,6 +15,7 @@ const CHUNK_SIZE = 16;
 const GROUND_RESOLUTION = 12;
 const ART_TILE_SIZE = 48;
 const ATLAS_COLUMNS = 3;
+const CHUNK_BUDGET_MS = 7;
 
 type Sample = {ground: Color; depth: number; wet: number; marsh: number};
 type Prop = {sprite: number; density: number; size: number};
@@ -54,38 +55,49 @@ export class TerrainDetails {
     readonly layer = new PIXI.Container();
     private atlas: HTMLImageElement | null = null;
     private atlasRequested = false;
+    private atlasLoaded = false;
     private chunks = new Map<string, PIXI.Sprite>();
     private visibleChunks = '';
+    private pending: {i: number; j: number; key: string}[] = [];
 
-    constructor(private view: 'middle' | 'close', private invalidate?: () => void) {}
+    constructor(private view: 'middle' | 'close', private invalidate: () => void) {}
 
     clear(): void {
         for (let sprite of this.chunks.values()) this.destroy(sprite);
         this.chunks.clear();
         this.visibleChunks = '';
+        this.pending = [];
     }
 
     private loadAtlas(): void {
         if (this.atlasRequested) return;
         this.atlasRequested = true;
         let image = new Image();
+        let finished = () => {
+            this.atlasLoaded = true;
+            this.invalidate();
+        };
         image.onload = () => {
             this.atlas = image;
-            this.clear();
-            this.invalidate?.();
+            finished();
         };
+        image.onerror = finished;
         image.src = 'terrain-props.webp';
     }
 
     update(map: Square[][], bounds: WorldBounds, opacity: number, rivers: RiverTerrain | null = null,
-        palette?: MiddlePalette): void {
-        this.layer.visible = opacity > 0;
+        palette?: MiddlePalette, preload = false): boolean {
         this.layer.alpha = opacity;
-        if (!this.layer.visible) {
+        if (opacity <= 0 && !preload) {
+            this.layer.visible = false;
             if (this.chunks.size) this.clear();
-            return;
+            return false;
         }
-        if (this.view === 'close') this.loadAtlas();
+        if (this.view === 'close' && !this.atlasLoaded) {
+            this.loadAtlas();
+            this.layer.visible = false;
+            return false;
+        }
 
         let size = CHUNK_SIZE * SPRITE_SIZE;
         let lastChunk = Math.ceil(map.length / CHUNK_SIZE) - 1;
@@ -94,25 +106,35 @@ export class TerrainDetails {
         let right = Math.min(lastChunk, Math.floor(bounds.right / size));
         let bottom = Math.min(lastChunk, Math.floor(bounds.bottom / size));
         let range = [left, top, right, bottom].join(',');
-        if (range === this.visibleChunks) return;
-        this.visibleChunks = range;
-
-        let needed = new Set<string>();
-        for (let i = left; i <= right; i++) {
-            for (let j = top; j <= bottom; j++) {
-                let key = i + ',' + j;
-                needed.add(key);
-                if (this.chunks.has(key)) continue;
-                let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers, palette);
-                this.chunks.set(key, sprite);
-                this.layer.addChild(sprite);
+        if (range !== this.visibleChunks) {
+            this.visibleChunks = range;
+            this.pending = [];
+            let needed = new Set<string>();
+            for (let i = left; i <= right; i++) {
+                for (let j = top; j <= bottom; j++) {
+                    let key = i + ',' + j;
+                    needed.add(key);
+                    if (!this.chunks.has(key)) this.pending.push({i, j, key});
+                }
+            }
+            for (let [key, sprite] of this.chunks) {
+                if (needed.has(key)) continue;
+                this.destroy(sprite);
+                this.chunks.delete(key);
             }
         }
-        for (let [key, sprite] of this.chunks) {
-            if (needed.has(key)) continue;
-            this.destroy(sprite);
-            this.chunks.delete(key);
+
+        let deadline = performance.now() + CHUNK_BUDGET_MS;
+        while (this.pending.length && performance.now() < deadline) {
+            let {i, j, key} = this.pending.pop();
+            let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers, palette);
+            this.chunks.set(key, sprite);
+            this.layer.addChild(sprite);
         }
+        let ready = this.pending.length === 0;
+        this.layer.visible = opacity > 0 && ready;
+        if (!ready) this.invalidate();
+        return ready;
     }
 
     private destroy(sprite: PIXI.Sprite): void {
