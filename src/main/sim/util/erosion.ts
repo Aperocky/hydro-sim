@@ -12,11 +12,10 @@ const UNIT_SQUARE_VOLUME = constants.UNITS.get('squareToVolume');
 // ============================================================
 
 // Erosion: how much sediment is picked up per square
-// erosion = EROSION_COEFFICIENT * flowVolume^EROSION_FLOW_EXPONENT * (EROSION_BASE_GRADIENT + gradient)^EROSION_GRADIENT_EXPONENT
-// Result is in m^3 of sediment picked up
-export const EROSION_COEFFICIENT = 0.05;
-export const EROSION_GRADIENT_EXPONENT = 1.5;  // Between linear and quadratic
-export const EROSION_FLOW_EXPONENT = 0.7;     // Exponent for flow.
+const EROSION_REFERENCE_FLOW = 100000000;
+// Match the previous erosion rate at the reference flow.
+export const EROSION_COEFFICIENT = 0.05 * Math.sqrt(1.5) * EROSION_REFERENCE_FLOW ** 0.7;
+export const EROSION_FLOW_EXPONENT = 0.8;
 export const EROSION_BASE_GRADIENT = 0.5;      // Baseline gradient (meters) so flat terrain still erodes
 
 // Sedimentation: what fraction of carried sediment is dropped per square
@@ -26,10 +25,8 @@ export const SEDIMENT_BASE_DEPOSIT = 0.05;
 export const SEDIMENT_LOAD_EXPONENT = 3.0;
 // How strongly low gradient increases deposition
 export const SEDIMENT_GRADIENT_DECAY = 1.0;   // gradient reference point in meters
-// Limit bed lowering by slope and bed rise by a fixed amount per turn.
-export const EROSION_SLOPE_FRACTION = 0.2;
+// Limit net bed rise per turn.
 export const MAX_CHANNEL_RISE_METERS = 1;
-export const MIN_SLOPE_CAP_DISTANCE = 1;
 
 const DELTA_MOUTH_CAP_METERS = 1;
 const DELTA_CAP_DROP_PER_TILE_METERS = 0.3;
@@ -42,10 +39,20 @@ const DELTA_CAP_DROP_PER_TILE_METERS = 0.3;
 // EROSION
 // ============================================================
 
-// Calculate erosion gradient for a square: lowest upstream - lowest downstream
+function erosionForGradient(flowVolume: number, gradient: number): number {
+    if (flowVolume <= 0) return 0;
+    return EROSION_COEFFICIENT
+        * Math.pow(flowVolume / EROSION_REFERENCE_FLOW, EROSION_FLOW_EXPONENT)
+        * (EROSION_BASE_GRADIENT + gradient);
+}
+
+// ============================================================
+// SEDIMENTATION
+// ============================================================
+
+// Deposition gradient: lowest uphill surface minus lowest downhill surface.
 // Accounts for water surface on submerged squares
-// Return the downstream drop separately for the erosion cap.
-function getErosionGradient(square: Square, sim: any): { gradient: number, downDist: number } {
+function getDepositionGradient(square: Square, sim: Sim): number {
     let adjacents = SquareUtil.getAdjacentMapFromSquare(square, sim.size);
     let lowestUp = Infinity;
     let lowestDown = Infinity;
@@ -59,36 +66,10 @@ function getErosionGradient(square: Square, sim: any): { gradient: number, downD
         }
     });
     if (!isFinite(lowestUp) || !isFinite(lowestDown)) {
-        let hd = square.flow.heightDiff;
-        return { gradient: hd, downDist: hd };
+        return square.flow.heightDiff;
     }
-    return {
-        gradient: Math.max(0, lowestUp - lowestDown),
-        downDist: Math.max(0, square.altitude - lowestDown),
-    };
+    return lowestUp - lowestDown;
 }
-
-// Calculate sediment eroded from a square (m^3)
-export function calculateErosion(square: Square, flowVolume: number, sim?: any): number {
-    if (flowVolume <= 0) return 0;
-    let g = sim ? getErosionGradient(square, sim) : null;
-    let gradient = g ? g.gradient : square.flow.heightDiff;
-
-    return erosionForGradient(flowVolume, gradient, g ? g.downDist : gradient);
-}
-
-function erosionForGradient(flowVolume: number, gradient: number, downDist: number): number {
-    if (flowVolume <= 0) return 0;
-    let erosion = EROSION_COEFFICIENT
-        * Math.pow(flowVolume, EROSION_FLOW_EXPONENT)
-        * Math.pow(EROSION_BASE_GRADIENT + gradient, EROSION_GRADIENT_EXPONENT);
-    let cap = Math.max(downDist, MIN_SLOPE_CAP_DISTANCE) * EROSION_SLOPE_FRACTION * UNIT_SQUARE_VOLUME;
-    return Math.min(erosion, cap);
-}
-
-// ============================================================
-// SEDIMENTATION
-// ============================================================
 
 // Calculate fraction of carried sediment to deposit on this square
 export function calculateDepositionFraction(
@@ -125,34 +106,19 @@ export function processErosionAtSquare(
     sim?: any
 ): number {
     if (!isFinite(flowVolume) || !isFinite(incomingSediment)) return 0;
-    let g = sim ? getErosionGradient(square, sim) : null;
-    let gradient = g ? g.gradient : square.flow.heightDiff;
-
     // Erosion: pick up sediment
-    let eroded = erosionForGradient(flowVolume, gradient, g ? g.downDist : gradient);
-    square.flow.erosion = eroded;
+    let eroded = erosionForGradient(flowVolume, square.flow.heightDiff);
 
     // Total sediment in transit after erosion
     let totalSediment = incomingSediment + eroded;
 
     // Sedimentation: deposit some sediment
+    let gradient = sim ? getDepositionGradient(square, sim) : square.flow.heightDiff;
     let depositFraction = calculateDepositionFraction(totalSediment, flowVolume, gradient);
-    let deposited = totalSediment * depositFraction;
-    
-    // Excess sediment stays in transport. Erosion retains its slope-based limit.
-    let netChange = deposited - eroded;
     let maxRise = MAX_CHANNEL_RISE_METERS * UNIT_SQUARE_VOLUME;
-    if (netChange > maxRise) {
-        deposited = eroded + maxRise;
-    } else if (netChange < 0) {
-        let dropDistance = Math.max(g ? g.downDist : gradient, MIN_SLOPE_CAP_DISTANCE);
-        let maxDrop = dropDistance * EROSION_SLOPE_FRACTION * UNIT_SQUARE_VOLUME;
-        if (-netChange > maxDrop) {
-            eroded = deposited + maxDrop;
-            square.flow.erosion = eroded;
-        }
-    }
-    
+    let deposited = Math.min(totalSediment * depositFraction, eroded + maxRise);
+
+    square.flow.erosion = eroded;
     square.flow.sedimentation = deposited;
 
     // Store net altitude delta for next turn (don't apply now)

@@ -12,11 +12,10 @@ type Destination = { square: Square; direction: number; fraction: number };
 
 // Per turn volumes (m³); each tile is 1 km². Freeze splits using last turn's
 // volume so late overflow never requires retracting water from filled lakes.
-export const DISTRIBUTARY_MIN_FLOW = 50000000;
-const DISTRIBUTARY_FULL_FLOW = 5000000000;
+export const DISTRIBUTARY_MIN_FLOW = 100000000;
+const DISTRIBUTARY_FULL_FLOW = 10000000000;
 const DISTRIBUTARY_MIN_GAP_CEILING = 0.25;
 const DISTRIBUTARY_MAX_GAP_SHARE = 0.8;
-const DISTRIBUTARY_HEAD_AT_MIN_FLOW = 0.2;
 
 export function distributaryTolerance(volume: number, drop: number, netChannelRise = 0): number {
     let flowRange = Math.log10(DISTRIBUTARY_FULL_FLOW / DISTRIBUTARY_MIN_FLOW);
@@ -25,14 +24,6 @@ export function distributaryTolerance(volume: number, drop: number, netChannelRi
     let relativeLimit = DISTRIBUTARY_MAX_GAP_SHARE * drop;
     let gapWithDeposition = relativeLimit + netChannelRise;
     return Math.min(relativeLimit, ceiling * gapWithDeposition / (ceiling + gapWithDeposition));
-}
-
-// gap is the elevation difference between destinations; drop is the fall to the
-// higher destination. Volume supplies a simple head allowance (0.2 m per 50M m³),
-// moving the higher branch's share toward one half. Both terms favor equal shares.
-export function higherBranchFraction(volume: number, drop: number, gap: number): number {
-    let head = drop + DISTRIBUTARY_HEAD_AT_MIN_FLOW * (volume / DISTRIBUTARY_MIN_FLOW);
-    return 0.5 * head / (head + gap);
 }
 
 export function riverDestinations(square: Square, sim: Sim, allowSplit = true): Destination[] {
@@ -69,11 +60,13 @@ export function riverDestinations(square: Square, sim: Sim, allowSplit = true): 
     let netChannelRise = Math.max(0,
         (square.flow.sedimentation - square.flow.erosion) / constants.UNITS.get('squareToVolume'));
     let gap = lowerDrop - higherDrop;
-    if (gap > distributaryTolerance(volume, lowerDrop, netChannelRise) + 1e-9) return single;
-    let fraction = higherBranchFraction(volume, higherDrop, gap);
+    let maxGap = distributaryTolerance(volume, lowerDrop, netChannelRise);
+    if (gap > maxGap + 1e-9) return single;
+    let gapUsed = gap === 0 ? 0 : Math.min(1, gap / maxGap);
+    let higherFraction = 0.1 + 0.4 * (1 - gapUsed);
     return [
-        {square: lower, direction: lowerDirection, fraction: 1 - fraction},
-        {square: higher, direction: higherDirection, fraction},
+        {square: lower, direction: lowerDirection, fraction: 1 - higherFraction},
+        {square: higher, direction: higherDirection, fraction: higherFraction},
     ];
 }
 

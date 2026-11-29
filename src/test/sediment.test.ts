@@ -1,12 +1,6 @@
 import { SquareUtil, Square } from '../main/components/square';
 import { FlowUtil } from '../main/components/flow';
-import {
-    calculateErosion,
-    processErosionAtSquare,
-    dumpSedimentAtMouth,
-    EROSION_SLOPE_FRACTION,
-    MIN_SLOPE_CAP_DISTANCE,
-} from '../main/sim/util/erosion';
+import { processErosionAtSquare, dumpSedimentAtMouth } from '../main/sim/util/erosion';
 import { settleOrRouteSediment } from '../main/sim/util/sedimentRouting';
 import { RiverRouting } from '../main/sim/util/riverRouting';
 
@@ -253,15 +247,34 @@ describe('Sediment carrying downstream', () => {
         expect(outgoing).toBeCloseTo(incoming - 1000000, 5);
     });
 
-    test('sub-meter slopes use the minimum erosion cap distance', () => {
-        let eroding = makeSquare(10, 0, 0);
-        eroding.flow.heightDiff = 0.1;
+    test('large rivers can lower the bed by more than 20% of the downstream drop', () => {
+        let channel = makeSquare(10, 0, 0);
+        channel.flow.heightDiff = 10;
+        let incoming = 100000;
 
-        let eroded = calculateErosion(eroding, Number.MAX_SAFE_INTEGER);
+        let outgoing = processErosionAtSquare(channel, incoming, 5000000000);
 
-        expect(eroded).toBeCloseTo(
-            MIN_SLOPE_CAP_DISTANCE * EROSION_SLOPE_FRACTION * 1000000,
-            5
-        );
+        expect(channel.flow.erosion / 1000000).toBeCloseTo(5.853033, 6);
+        expect(channel.flow.pendingErosion).toBeLessThan(-2);
+        expect(outgoing).toBeCloseTo(incoming + channel.flow.erosion - channel.flow.sedimentation, 5);
+    });
+
+    test('erosion at a slope break uses the stored downhill drop', () => {
+        let channel = makeSquare(10, 0, 0);
+        channel.flow.heightDiff = 0.2;
+        let sim = {size: 2, map: [[channel, makeSquare(15, 0, 1)], [makeSquare(9.8, 1, 0), makeSquare(15, 1, 1)]]};
+
+        processErosionAtSquare(channel, 0, 5000000000, sim);
+
+        expect(channel.flow.erosion / 1000000).toBeCloseTo(0.390202, 6);
+    });
+
+    test('erosion matches the previous rate at 100 million cubic meters per year', () => {
+        let channel = makeSquare(10, 0, 0);
+        channel.flow.heightDiff = 1;
+
+        processErosionAtSquare(channel, 0, 100000000);
+
+        expect(channel.flow.erosion / 1000000).toBeCloseTo(0.036568479, 9);
     });
 });

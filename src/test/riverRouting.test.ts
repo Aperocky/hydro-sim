@@ -1,6 +1,6 @@
 import { Square, SquareUtil } from '../main/components/square';
 import { FlowUtil } from '../main/components/flow';
-import { RiverRouting, riverDestinations, distributaryTolerance, higherBranchFraction } from '../main/sim/util/riverRouting';
+import { RiverRouting, riverDestinations, distributaryTolerance } from '../main/sim/util/riverRouting';
 import processOverflowEvent from '../main/sim/util/processOverflowEvent';
 import * as constants from '../main/constant/constant';
 import { SimBase } from '../main/sim/simBase';
@@ -276,13 +276,13 @@ test('overflow resolves receiving basins after their lakes merge', () => {
 });
 
 test.each([
-    [50, 0.2, 0.04 / 0.41], [500, 1, 0.4 / 1.3], [5000, 5, 0.8],
-    [5000, 10, 8 / 9], [50000, 10, 8 / 9],
+    [100, 0.2, 0.04 / 0.41], [1000, 1, 0.4 / 1.3], [10000, 5, 0.8],
+    [10000, 10, 8 / 9], [100000, 10, 8 / 9],
 ])('flow %s million m³/year and a %s m drop give the expected gap allowance', (volume, drop, allowance) => {
     expect(distributaryTolerance(volume * 1000000, drop)).toBeCloseTo(allowance, 12);
 });
 
-test.each([[50, 0.25], [500, 0.5], [5000, 1]])(
+test.each([[100, 0.25], [1000, 0.5], [10000, 1]])(
     'flow %s million m³/year approaches a %s m gap ceiling on steep terrain', (volume, ceiling) => {
         let allowance = distributaryTolerance(volume * 1000000, 1000000, 1);
         expect(allowance).toBeLessThan(ceiling);
@@ -290,9 +290,9 @@ test.each([[50, 0.25], [500, 0.5], [5000, 1]])(
     });
 
 test.each([
-    [49, 1, 0.1, 1], [50, 1, 0.190, 2], [50, 1, 0.191, 1],
-    [500, 1, 0.307, 2], [500, 1, 0.309, 1], [500, 10, 0.1, 2],
-    [5000, 10, 0.88, 2], [5000, 10, 8 / 9, 2], [5000, 10, 0.9, 1],
+    [99, 1, 0.1, 1], [100, 1, 0.190, 2], [100, 1, 0.191, 1],
+    [1000, 1, 0.307, 2], [1000, 1, 0.309, 1], [1000, 10, 0.1, 2],
+    [10000, 10, 0.88, 2], [10000, 10, 8 / 9, 2], [10000, 10, 0.9, 1],
 ])('flow %s million m³/year, a %s m drop, and a %s m gap yield %s destinations', (volume, drop, gap, count) => {
     let {sim, head, left, right, hold} = distributaryFixture();
     head.altitude = 12;
@@ -304,18 +304,23 @@ test.each([
 });
 
 test('deposition cannot push the gap past 80% of a small downhill drop', () => {
-    expect(distributaryTolerance(5000000000, 0.2, 1)).toBeCloseTo(0.16, 12);
+    expect(distributaryTolerance(10000000000, 0.2, 1)).toBeCloseTo(0.16, 12);
 });
 
-test('higher branch gains share with volume and larger drops approach equality', () => {
-    let low = higherBranchFraction(50000000, 0.1, 0.2);
-    let high = higherBranchFraction(1000000000, 0.1, 0.2);
-    expect(low).toBeGreaterThan(0);
-    expect(high).toBeGreaterThan(low);
-    expect(high).toBeLessThan(0.5);
-    expect(higherBranchFraction(50000000, 10, 0.2)).toBeGreaterThan(low);
-    expect(higherBranchFraction(50000000, 0.1, 0)).toBe(0.5);
-});
+test.each([[0, 0.5], [0.25, 0.4], [0.5, 0.3], [0.75, 0.2], [0.9, 0.14], [1, 0.1]])(
+    'using %s of the maximum gap sends fraction %s to the higher branch', (gapUsed, higherFraction) => {
+        let {sim, head, left, right} = distributaryFixture();
+        let netBedRise = 0.5;
+        head.flow.sedimentation = netBedRise * constants.UNITS.get('squareToVolume');
+        let maxGap = distributaryTolerance(head.flow.flowVolume, head.altitude - right.altitude, netBedRise);
+        left.altitude = right.altitude + gapUsed * maxGap;
+
+        let volume = 100000000;
+        new RiverRouting(sim).routeOverflow(head, volume);
+
+        expect(left.flow.flowVolume / volume).toBeCloseTo(higherFraction, 12);
+        expect(right.flow.flowVolume / volume).toBeCloseTo(1 - higherFraction, 12);
+    });
 
 test.each([[-0.001, 1], [0, 1], [0.001, 2]])('a higher exit with a %s m drop yields %s destinations', (drop, count) => {
     let {sim, head, left, right, hold} = distributaryFixture();
@@ -338,7 +343,7 @@ test.each([
     sim.createMap();
     let head = sim.map[0][0];
     let tileArea = constants.UNITS.get('squareToVolume');
-    head.flow.flowVolume = 50000000;
+    head.flow.flowVolume = 100000000;
     head.flow.pendingErosion = 1;
     head.flow.sedimentation = deposited * tileArea;
     head.flow.erosion = eroded * tileArea;
@@ -381,7 +386,7 @@ test('one downhill neighbor receives all flow even at high river volume', () => 
 test.each(['low volume', 'unequal elevations', 'level', 'uphill'])(
     'split eligibility excludes %s', condition => {
         let {sim, head, left} = distributaryFixture();
-        if (condition === 'low volume') head.flow.flowVolume = 49000000;
+        if (condition === 'low volume') head.flow.flowVolume = 99000000;
         if (condition === 'unequal elevations') left.altitude = 1.9;
         if (condition === 'level') left.altitude = head.altitude;
         if (condition === 'uphill') left.altitude = head.altitude + 1;
