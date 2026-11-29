@@ -12,7 +12,7 @@ export function isCanopy(biome: Biome): boolean {
     return biome === Biome.Forest || biome === Biome.Rainforest;
 }
 
-type Crown = {x: number; y: number; size: number; angle: number; sprite: number};
+export type Crown = {x: number; y: number; size: number; angle: number; sprite: number};
 const SPACING = 0.35;
 
 export function forEachCrown(map: Square[][], left: number, top: number, width: number, height: number,

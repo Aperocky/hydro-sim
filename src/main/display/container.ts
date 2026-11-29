@@ -71,7 +71,8 @@ export class MapContainer {
             view: canvas, antialias: true, autoStart: false, backgroundColor: 0x111c19,
             autoDensity: true, resolution: Math.min(window.devicePixelRatio || 1, 2),
         });
-        this.mapContainer.addChild(this.terrainSprite, this.middleTerrain.layer, this.details.layer, this.riverLayer, this.selection);
+        this.mapContainer.addChild(this.terrainSprite, this.middleTerrain.layer, this.details.layer,
+            this.riverLayer, this.details.canopyLayer, this.selection);
         this.app.stage.addChild(this.mapContainer);
         this.input = new MapInput(canvas, this.camera, {
             changed: () => this.requestRender(),

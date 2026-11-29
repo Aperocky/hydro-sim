@@ -4,6 +4,10 @@ import { Reach, sampleReach } from './riverGeometry';
 
 type Bank = {reach: Reach; points: Point[]};
 type Mouth = {point: Point; radius: number};
+const GROUND_CROWN = {scale: 1, aboveRiver: false};
+const BLOCKED_CROWN = {scale: 0, aboveRiver: false};
+// The crowns have transparent gutters inside their atlas frames.
+const CROWN_RADIUS = 0.42;
 
 function distanceToBank(bank: Bank, x: number, y: number): number {
     let nearest = Infinity;
@@ -27,7 +31,7 @@ export class RiverTerrain {
             let end = flowTo.submerged ? 0.54 : 1;
             let points = Array.from({length: 9}, (_, index) => sampleReach(reach, start + (end - start) * index / 8).point);
             let bank = {reach, points};
-            let rim = width / 2 + (reach.marsh ? 1.25 : 0.9);
+            let rim = width / 2 + SPRITE_SIZE * CROWN_RADIUS;
             let minX = Math.floor((Math.min(...points.map(point => point.x)) - rim) / SPRITE_SIZE);
             let maxX = Math.floor((Math.max(...points.map(point => point.x)) + rim) / SPRITE_SIZE);
             let minY = Math.floor((Math.min(...points.map(point => point.y)) - rim) / SPRITE_SIZE);
@@ -82,6 +86,27 @@ export class RiverTerrain {
 
     canPlaceProp(x: number, y: number, size: number): boolean {
         return this.distanceFromChannel(x, y) >= Math.min(0.9, size * SPRITE_SIZE * 0.3);
+    }
+
+    canopyPlacement(x: number, y: number, size: number, rainforest: boolean): {scale: number; aboveRiver: boolean} {
+        let banks = this.tiles.get(Math.floor(x) + ',' + Math.floor(y));
+        if (!banks) return GROUND_CROWN;
+        let radius = size * SPRITE_SIZE * CROWN_RADIUS;
+        let allowedRadius = radius;
+        let overhang = false;
+        for (let bank of banks) {
+            let distance = distanceToBank(bank, x * SPRITE_SIZE, y * SPRITE_SIZE);
+            if (distance < 0.06) return BLOCKED_CROWN;
+            if (distance >= radius) continue;
+            overhang = true;
+            let width = bank.reach.river.width;
+            let wide = Math.min(1, Math.max(0, (width - 0.55) / 0.75));
+            let cover = rainforest ? 0.94 - 0.64 * wide : 0.82 - 0.58 * wide;
+            allowedRadius = Math.min(allowedRadius, distance + width * cover);
+        }
+        // Very near-bank trees can stay at their original size below the water layer.
+        if (!overhang || allowedRadius < radius * 0.60) return GROUND_CROWN;
+        return {scale: allowedRadius / radius, aboveRiver: true};
     }
 
 }

@@ -324,3 +324,22 @@ test('middle zoom keeps banks but skips gradient-driven foam', () => {
     drawRiverReaches(graphics as any, reaches, false, 'shore');
     expect(graphics.bezierCurveTo).toHaveBeenCalled();
 });
+
+test('bank crowns can overhang while leaving the center of a wide river open', () => {
+    let sim = shorelineScene();
+    let width = 2.2;
+    let [reach] = curveReaches([{loc: sim.map[0][1], flowTo: sim.map[1][1], width, volume: 3_000_000_000}]);
+    let rivers = new RiverTerrain([reach]);
+    let crownSize = 0.8;
+    let bankDistance = 0.72;
+    let y = (6 + width / 2 + bankDistance) / 4;
+
+    expect(rivers.canopyPlacement(1, 1.5, crownSize, false).scale).toBe(0);
+    let forest = rivers.canopyPlacement(1, y, crownSize, false);
+    let rainforest = rivers.canopyPlacement(1, y, crownSize, true);
+    expect(forest.aboveRiver).toBe(true);
+    expect(rainforest.aboveRiver).toBe(true);
+    expect(rainforest.scale).toBeGreaterThan(forest.scale);
+    expect(crownSize * 4 * 0.42 * forest.scale - bankDistance).toBeLessThanOrEqual(width * 0.24 + 1e-9);
+    expect(rivers.canopyPlacement(1, 2.8, crownSize, false).aboveRiver).toBe(false);
+});

@@ -5,7 +5,7 @@ import { Biome, getBiome } from '../../sim/util/biome';
 import { drawMiddleTerrain, MIDDLE_TILE_SIZE } from './middleTerrain';
 import { MiddlePalette, paintMiddleBasinEdges, paintMiddleColors } from './middleColors';
 import { CARDINAL_EDGES, downhillFaces, reliefLight, slopeVector } from './terrainRelief';
-import { forEachCrown, isCanopy, terrainRandom } from './canopy';
+import { Crown, forEachCrown, isCanopy, terrainRandom } from './canopy';
 import { Color, DEEP_WATER, MARSH_GROUND, MARSH_SHALLOWS, MARSH_WATER, SHALLOW_WATER, WATER_BANK, waterDepthShade } from './waterPalette';
 import { RiverTerrain } from './riverTerrain';
 import { WorldBounds } from './riverGeometry';
@@ -55,10 +55,13 @@ function mix(a: number, b: number, t: number): number {
 
 export class TerrainDetails {
     readonly layer = new PIXI.Container();
+    readonly canopyLayer = new PIXI.Container();
     private atlas: HTMLImageElement | null = null;
+    private crownTextures: PIXI.Texture[] | null = null;
     private atlasRequested = false;
     private atlasLoaded = false;
     private chunks = new Map<string, PIXI.Sprite>();
+    private overhangs = new Map<PIXI.Sprite, PIXI.Container>();
     private replacements: Map<string, PIXI.Sprite> | null = null;
     private visibleChunks = '';
     private pending: ChunkPosition[] = [];
@@ -109,24 +112,26 @@ export class TerrainDetails {
 
     update(map: Square[][], bounds: WorldBounds, opacity: number, rivers: RiverTerrain | null = null,
         palette?: MiddlePalette, preload = false): boolean {
-        this.layer.alpha = opacity;
+        this.layer.alpha = this.canopyLayer.alpha = opacity;
         if (opacity <= 0 && !preload) {
-            this.layer.visible = false;
+            this.layer.visible = this.canopyLayer.visible = false;
             if (this.chunks.size || this.replacements) this.clear();
             return false;
         }
         if (this.view === 'close' && !this.atlasLoaded) {
             this.loadAtlas();
-            this.layer.visible = false;
+            this.layer.visible = this.canopyLayer.visible = false;
             return false;
         }
 
         let size = CHUNK_SIZE * SPRITE_SIZE;
+        // A crown belongs to its root chunk and can reach over a neighboring chunk.
+        let margin = this.view === 'close' ? SPRITE_SIZE * 0.65 : 0;
         let lastChunk = Math.ceil(map.length / CHUNK_SIZE) - 1;
-        let left = Math.max(0, Math.floor(bounds.left / size));
-        let top = Math.max(0, Math.floor(bounds.top / size));
-        let right = Math.min(lastChunk, Math.floor(bounds.right / size));
-        let bottom = Math.min(lastChunk, Math.floor(bounds.bottom / size));
+        let left = Math.max(0, Math.floor((bounds.left - margin) / size));
+        let top = Math.max(0, Math.floor((bounds.top - margin) / size));
+        let right = Math.min(lastChunk, Math.floor((bounds.right + margin) / size));
+        let bottom = Math.min(lastChunk, Math.floor((bounds.bottom + margin) / size));
         let working = this.replacements ?? this.chunks;
         let range = [left, top, right, bottom].join(',');
         if (range !== this.visibleChunks) {
@@ -164,12 +169,13 @@ export class TerrainDetails {
             for (let sprite of this.chunks.values()) this.destroy(sprite);
             this.chunks = this.replacements;
             this.replacements = null;
-            for (let sprite of this.chunks.values()) sprite.visible = true;
+            for (let sprite of this.chunks.values()) this.setChunkVisible(sprite, true);
         }
         this.layer.visible = opacity > 0 && (ready || previousFrameCoversView);
         while (ready && opacity > 0 && this.nearby.length && performance.now() < deadline) {
             this.addChunk(this.chunks, this.nearby.pop(), map, rivers, palette);
         }
+        this.canopyLayer.visible = this.layer.visible && this.overhangs.size > 0;
         if (!ready || (opacity > 0 && this.nearby.length)) this.invalidate();
         return ready;
     }
@@ -195,9 +201,15 @@ export class TerrainDetails {
     private addChunk(chunks: Map<string, PIXI.Sprite>, {i, j, key}: ChunkPosition, map: Square[][],
         rivers: RiverTerrain | null, palette?: MiddlePalette): void {
         let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers, palette);
-        sprite.visible = this.replacements === null;
+        this.setChunkVisible(sprite, this.replacements === null);
         chunks.set(key, sprite);
         this.layer.addChild(sprite);
+    }
+
+    private setChunkVisible(sprite: PIXI.Sprite, visible: boolean): void {
+        sprite.visible = visible;
+        let crowns = this.overhangs.get(sprite);
+        if (crowns) crowns.visible = visible;
     }
 
     private coversView(left: number, top: number, right: number, bottom: number): boolean {
@@ -210,6 +222,12 @@ export class TerrainDetails {
     }
 
     private destroy(sprite: PIXI.Sprite): void {
+        let crowns = this.overhangs.get(sprite);
+        if (crowns) {
+            this.canopyLayer.removeChild(crowns);
+            crowns.destroy({children: true});
+            this.overhangs.delete(sprite);
+        }
         this.layer.removeChild(sprite);
         sprite.destroy({texture: true, baseTexture: true});
     }
@@ -222,10 +240,11 @@ export class TerrainDetails {
         let resolution = close ? ART_TILE_SIZE : MIDDLE_TILE_SIZE;
         let surface = canvas(width * resolution, height * resolution);
         let context = surface.getContext('2d', {alpha: false});
+        let foreground: Crown[] = [];
         if (close) {
             let ground = this.drawGround(map, startI, startJ, width, height, rivers);
             context.drawImage(ground, 0, 0, surface.width, surface.height);
-            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, rivers);
+            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, rivers, foreground);
         } else {
             let dryMask = paintMiddleColors(context, map, palette, startI, startJ, width, height, resolution, rivers);
             let relief = canvas(surface.width, surface.height);
@@ -242,7 +261,29 @@ export class TerrainDetails {
         let sprite = new PIXI.Sprite(PIXI.Texture.from(surface, {scaleMode: PIXI.SCALE_MODES.LINEAR}));
         sprite.position.set(startI * SPRITE_SIZE, startJ * SPRITE_SIZE);
         sprite.scale.set(SPRITE_SIZE / resolution);
+        if (foreground.length) this.addOverhangs(sprite, foreground);
         return sprite;
+    }
+
+    private addOverhangs(ground: PIXI.Sprite, crowns: Crown[]): void {
+        if (!this.crownTextures) {
+            let atlas = PIXI.BaseTexture.from(this.atlas, {
+                scaleMode: PIXI.SCALE_MODES.LINEAR, mipmap: PIXI.MIPMAP_MODES.ON,
+            });
+            let cell = this.atlas.naturalWidth / ATLAS_COLUMNS;
+            this.crownTextures = [0, 1, 2].map(index => new PIXI.Texture(atlas, new PIXI.Rectangle(index * cell, 0, cell, cell)));
+        }
+        let layer = new PIXI.Container();
+        for (let crown of crowns) {
+            let sprite = new PIXI.Sprite(this.crownTextures[crown.sprite]);
+            sprite.anchor.set(0.5);
+            sprite.position.set(crown.x * SPRITE_SIZE, crown.y * SPRITE_SIZE);
+            sprite.width = sprite.height = crown.size * SPRITE_SIZE;
+            sprite.rotation = crown.angle;
+            layer.addChild(sprite);
+        }
+        this.overhangs.set(ground, layer);
+        this.canopyLayer.addChild(layer);
     }
 
     private drawGround(map: Square[][], startI: number, startJ: number,
@@ -328,7 +369,7 @@ export class TerrainDetails {
     }
 
     private drawProps(context: CanvasRenderingContext2D, map: Square[][], startI: number, startJ: number,
-        width: number, height: number, rivers: RiverTerrain | null): void {
+        width: number, height: number, rivers: RiverTerrain | null, foreground: Crown[]): void {
         let cell = this.atlas.naturalWidth / ATLAS_COLUMNS;
         let draw = (sprite: number, x: number, y: number, size: number, angle: number) => {
             if (rivers && !rivers.canPlaceProp(x + startI, y + startJ, size)) return;
@@ -383,7 +424,15 @@ export class TerrainDetails {
             }
         }
         forEachCrown(map, startI, startJ, width, height, crown => {
-            draw(crown.sprite, crown.x - startI, crown.y - startJ, crown.size, crown.angle);
+            let placement = rivers?.canopyPlacement(crown.x, crown.y, crown.size, crown.sprite === 2);
+            if (placement?.scale === 0) return;
+            if (placement?.aboveRiver) {
+                if (crown.x >= startI && crown.x < startI + width && crown.y >= startJ && crown.y < startJ + height) {
+                    foreground.push({...crown, size: crown.size * placement.scale});
+                }
+                return;
+            }
+            this.drawSprite(context, cell, crown.sprite, crown.x - startI, crown.y - startJ, crown.size, crown.angle);
         });
     }
 
