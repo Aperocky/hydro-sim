@@ -267,7 +267,7 @@ export class MapContainer {
     }
 
     createColorMap(mapType = 'base'): void {
-        this.terrainTint = mapType === 'base' ? 'terrain' : 'continuous';
+        this.terrainTint = mapType === 'base' || mapType === 'flora' ? 'terrain' : 'continuous';
         this.paintTerrain(square => {
             let color = this.getBaseTint(mapType, square);
             return SpriteUtil.getColorCode(color[0], color[1], color[2]);
@@ -345,6 +345,9 @@ export class MapContainer {
     }
 
     createAlphaColorMap(baseMapType: string, alphaMapType: string): void {
+        // The Biome base map changes overview colors. Close-up analysis overlays
+        // still use the standard terrain underneath.
+        let biomeBase = baseMapType === 'flora';
         if (alphaMapType === 'basin') {
             const isBasinBoundary = basinBoundaryTest(this.sim.superBasins);
             const colors = this.terrainContext.createImageData(this.simSize, this.simSize);
@@ -353,15 +356,19 @@ export class MapContainer {
             this.paintTerrain((square, index) => {
                 let base = this.getBaseTint(baseMapType, square);
                 let neutral = SpriteUtil.alphaBlend([100, 100, 100], base, COLOR.OVERLAY_ALPHA);
-                this.writeTerrainPixel(colors.data, index, neutral);
+                let closeNeutral = biomeBase
+                    ? SpriteUtil.alphaBlend([100, 100, 100], this.getBaseTint('base', square), COLOR.OVERLAY_ALPHA) : neutral;
+                this.writeTerrainPixel(colors.data, index, closeNeutral);
                 if (!isBasinBoundary(square.edgeOf)) return neutral;
                 edges[index] = 1;
                 return SpriteUtil.alphaBlend([200, 0, 0], base, COLOR.OVERLAY_ALPHA);
             });
             return;
         }
-        this.terrainTint = 'continuous';
-        this.paintTerrain(square => {
+        let closeColors = biomeBase && alphaMapType !== 'flora'
+            ? this.terrainContext.createImageData(this.simSize, this.simSize) : null;
+        this.terrainTint = alphaMapType === 'flora' ? 'terrain' : closeColors ? {colors: closeColors} : 'continuous';
+        this.paintTerrain((square, index) => {
             let baseColor = this.getBaseTint(baseMapType, square);
             let alphaColor = this.getAlphaTint(alphaMapType, square);
             let alpha = alphaMapType === 'flora' ? 0.4 : COLOR.OVERLAY_ALPHA;
@@ -371,6 +378,10 @@ export class MapContainer {
                 let magnitude = Math.min(Math.abs(sedimentation), 100);
                 alpha = magnitude < 0.05 ? 0
                     : 0.1 + 0.45 * Math.log1p(magnitude) / Math.log1p(100);
+            }
+            if (closeColors) {
+                let closeBase = this.getBaseTint('base', square);
+                this.writeTerrainPixel(closeColors.data, index, SpriteUtil.alphaBlend(alphaColor, closeBase, alpha));
             }
             return SpriteUtil.alphaBlend(alphaColor, baseColor, alpha);
         })

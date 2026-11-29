@@ -16,7 +16,7 @@ const ATLAS_COLUMNS = 3;
 
 type Sample = {ground: Color; tint: Color; light: number; depth: number; wet: number; marsh: number};
 type Prop = {sprite: number; density: number; size: number};
-export type TerrainTint = 'terrain' | 'continuous' | {colors: ImageData; edges: Uint8Array};
+export type TerrainTint = 'terrain' | 'continuous' | {colors: ImageData; edges?: Uint8Array};
 
 const GROUND: Record<Biome, Color> = {
     [Biome.Water]: [116, 124, 87],
@@ -133,11 +133,11 @@ export class TerrainDetails {
         let surface = canvas(width * resolution, height * resolution);
         let context = surface.getContext('2d', {alpha: !close});
         if (close) {
-            let basin = typeof tint === 'object' ? tint : null;
-            let ground = this.drawGround(map, basin?.colors ?? colors, startI, startJ, width, height, tint !== 'terrain', rivers);
+            let analysis = typeof tint === 'object' ? tint : null;
+            let ground = this.drawGround(map, analysis?.colors ?? colors, startI, startJ, width, height, tint !== 'terrain', rivers);
             context.drawImage(ground, 0, 0, surface.width, surface.height);
             if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, tint, rivers);
-            if (basin) this.drawBasinEdges(context, basin.edges, map.length, startI, startJ, width, height);
+            if (analysis?.edges) this.drawBasinEdges(context, analysis.edges, map.length, startI, startJ, width, height);
         } else {
             drawMiddleTerrain(context, map, startI, startJ, width, height);
         }
