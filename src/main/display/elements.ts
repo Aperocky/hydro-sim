@@ -1,53 +1,32 @@
-// Export a map of frontend elements
+const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-let mapspace = document.getElementById("mapspace");
-let console = document.getElementById("console");
-let loadButton = document.getElementById("reload");
-let runButton = document.getElementById("run");
-let decadeButton = document.getElementById("decade");
-let altButton = document.getElementById("show_alt");
-let aquiferButton = document.getElementById("show_aquifer");
-let floraButton = document.getElementById("show_flora");
-let floraAlpha = document.getElementById("flora_alpha");
-let precipButton = document.getElementById("show_precip");
-let basinButton = document.getElementById("show_basin");
-let wetSpell = document.getElementById("wet_spell");
-let drySpell = document.getElementById("dry_spell");
-let shiftSpell = document.getElementById("shift_spell");
-let flatnessButton = document.getElementById("show_flatness");
-let sedimentationButton = document.getElementById("show_sedimentation");
-let godPrecipButton = document.getElementById("god_precipitation");
-let godAltitudeButton = document.getElementById("god_altitude");
-let godSize = document.getElementById("god_size") as HTMLInputElement;
-let godAmplitude = document.getElementById("god_amplitude") as HTMLInputElement;
-let godSizeValue = document.getElementById("god_size_value");
-let godAmplitudeValue = document.getElementById("god_amplitude_value");
-
-let elements = {
-    mapSpace: mapspace,
-    console: console,
+export default {
+    mapSpace: element('mapspace'),
+    console: element('console'),
+    year: element('sim_year'),
+    inspector: element<HTMLDetailsElement>('inspector'),
+    inspectorMode: element('inspector_mode'),
+    clearSelection: element<HTMLButtonElement>('clear_selection'),
+    zoomLevel: element('zoom_level'),
+    hint: element('map_hint'),
     buttons: {
-        loadButton: loadButton,
-        runButton: runButton,
-        decadeButton: decadeButton,
-        altButton: altButton,
-        aquiferButton: aquiferButton,
-        floraButton: floraButton,
-        floraAlpha: floraAlpha,
-        precipButton: precipButton,
-        basinButton: basinButton,
-        wetButton: wetSpell,
-        dryButton: drySpell,
-        shiftButton: shiftSpell,
-        earthquakeButton: document.getElementById("earthquake"),
-        flatnessButton: flatnessButton,
-        sedimentationButton: sedimentationButton,
-        godPrecipButton: godPrecipButton,
-        godAltitudeButton: godAltitudeButton,
-        godSize: godSize,
-        godAmplitude: godAmplitude,
-        godSizeValue: godSizeValue,
-        godAmplitudeValue: godAmplitudeValue,
+        loadButton: element('reload'),
+        runButton: element<HTMLButtonElement>('run'),
+        decadeButton: element<HTMLButtonElement>('decade'),
+        mapLayer: element<HTMLSelectElement>('map_layer'),
+        mapOverlay: element<HTMLSelectElement>('map_overlay'),
+        zoomIn: element('zoom_in'),
+        zoomOut: element('zoom_out'),
+        zoomFit: element('zoom_fit'),
+        wetButton: element('wet_spell'),
+        dryButton: element('dry_spell'),
+        shiftButton: element('shift_spell'),
+        earthquakeButton: element('earthquake'),
+        godPrecipButton: element('god_precipitation'),
+        godAltitudeButton: element('god_altitude'),
+        godSize: element<HTMLInputElement>('god_size'),
+        godAmplitude: element<HTMLInputElement>('god_amplitude'),
+        godSizeValue: element('god_size_value'),
+        godAmplitudeValue: element('god_amplitude_value'),
     },
-}
-export default elements;
+};

@@ -10,6 +10,9 @@ import * as COLOR from '../constant/colors';
 import dataStore from './helper/dataStore';
 import generalInfo from '../sim/read/generalInfo';
 import { getBiome } from '../sim/util/biome';
+import { MapCamera, Point } from './camera';
+import { MapInput } from './mapInput';
+import { TerrainDetails } from './render/details';
 import * as constants from '../constant/constant';
 
 
@@ -20,118 +23,242 @@ const HILLSHADE_LIGHT_Y = -0.7071;
 const HILLSHADE_STRENGTH = 0.35;
 
 
-type Component = {
-    square: Square;
-    sprite: PIXI.Sprite;
-}
-
-
 export class MapContainer {
-
-    mapContainer: PIXI.Container;
-    mapComponents: Map<number, Component>;
-    riverManager: RiverManager;
-    simMap: Square[][];
+    private app: PIXI.Application;
+    private mapContainer = new PIXI.Container();
+    private riverLayer = new PIXI.Container();
+    private selection = new PIXI.Graphics();
+    private details = new TerrainDetails();
+    private terrain = document.createElement('canvas');
+    private terrainContext: CanvasRenderingContext2D;
+    private terrainPixels: ImageData;
+    private terrainSprite: PIXI.Sprite;
+    private camera = new MapCamera(MAP_PIXEL_SIZE);
+    private input: MapInput;
+    private riverManager = new RiverManager();
     private sim: Sim;
-    simSize: number;
-    godModeHandler: ((square: Square) => boolean) | null;
-    godModeSquare: Square | null;
-    godModeTimer: number | null;
+    private simMap: Square[][];
+    private simSize: number;
+    private hovered: Square | null = null;
+    private pinned: Square | null = null;
+    private brushSquare: Square | null = null;
+    private brushHandler: ((square: Square) => boolean) | null = null;
+    private brushTimer: number | null = null;
+    private brushRadius = 15;
+    private brushEnabled = false;
+    private showDetails = true;
+    private frame: number | null = null;
+    private inspectorDirty = true;
 
     constructor() {
+        PAGE.inspector.open = window.matchMedia('(min-width: 761px)').matches;
+        this.terrain.width = this.terrain.height = constants.MAP_SIZE;
+        this.terrainContext = this.terrain.getContext('2d', {alpha: false});
+        this.terrainSprite = new PIXI.Sprite(PIXI.Texture.from(this.terrain, {scaleMode: PIXI.SCALE_MODES.NEAREST}));
+
         let canvas = document.createElement('canvas');
+        canvas.tabIndex = 0;
+        canvas.setAttribute('aria-label', 'Interactive watershed map');
         PAGE.mapSpace.appendChild(canvas);
-        let app = new PIXI.Application({
-            width: MAP_PIXEL_SIZE, height: MAP_PIXEL_SIZE, view: canvas, antialias: true
+        this.app = new PIXI.Application({
+            view: canvas, antialias: true, autoStart: false, backgroundColor: 0x111c19,
+            autoDensity: true, resolution: Math.min(window.devicePixelRatio || 1, 2),
         });
-        let mapContainer = new PIXI.Container();
-        mapContainer.interactive = true;
-        app.stage.addChild(mapContainer);
-        this.mapContainer = mapContainer;
-        this.mapComponents = new Map();
-        this.riverManager = new RiverManager();
-        this.godModeHandler = null;
-        this.godModeSquare = null;
-        this.godModeTimer = null;
-        window.addEventListener('pointerup', () => this.stopGodMode());
-        Console.appendText("INITIATE MAPCONTAINER");
+        this.mapContainer.addChild(this.terrainSprite, this.details.layer, this.riverLayer, this.selection);
+        this.app.stage.addChild(this.mapContainer);
+        this.input = new MapInput(canvas, this.camera, {
+            changed: () => this.requestRender(),
+            hover: point => this.hover(point),
+            select: point => this.pin(this.squareAt(point)),
+            startPaint: point => this.startBrush(this.squareAt(point)),
+            stopPaint: () => this.stopBrush(),
+            fit: () => this.fit(),
+            unpin: () => this.pin(null),
+        });
+        PAGE.clearSelection.addEventListener('click', () => this.pin(null));
+        new ResizeObserver(() => this.resize()).observe(PAGE.mapSpace);
+        this.resize();
     }
 
     initialize(sim: Sim): void {
+        this.stopBrush();
         this.sim = sim;
         this.simMap = sim.map;
         this.simSize = sim.size;
-        this.initializeComponents(sim);
-        this.renderRivers(sim);
-        this.createColorMap();
-        this.mapContainer.on('mouseout', () => {
-            Console.displayGeneralInfo();
-        });
+        this.hovered = this.pinned = null;
+        this.terrain.width = this.terrain.height = sim.size;
+        this.terrainPixels = this.terrainContext.createImageData(sim.size, sim.size);
+        this.terrainSprite.scale.set(SPRITE_SIZE);
+        this.details.clear();
+        this.riverManager.clear();
+        this.camera.setMapSize(sim.size * SPRITE_SIZE);
         dataStore.setGeneralInfo(generalInfo(sim));
+        this.renderRivers(sim);
+        this.refreshInspector();
     }
 
-    initializeComponents(sim: Sim): void {
-        this.stopGodMode();
-        this.mapContainer.removeChildren();
-        this.mapComponents.clear();
-        this.riverManager.clear();
-        for (let i = 0; i < sim.size; i++) {
-            for (let j = 0; j < sim.size; j++) {
-                let square: Square = sim.map[i][j];
-                let x = SPRITE_SIZE * i;
-                let y = SPRITE_SIZE * j;
-                let sprite: PIXI.Sprite = SpriteUtil.getBaseSprite(x, y);
-                sprite.interactive = true;
-                sprite.
-                    on('mouseover', () => {
-                        this.godModeSquare = square;
-                        Console.displaySquare(square, sim.superBasins.get(square.basin), square.flow.heightDiff);
-                    }).
-                    on('pointerdown', () => {
-                        this.startGodMode(square);
-                    }).
-                    on('pointertap', () => {
-                        Console.displaySquare(square, sim.superBasins.get(square.basin), square.flow.heightDiff);
-                    });
-                this.mapContainer.addChild(sprite);
-                let record: Component = {
-                    square: square,
-                    sprite: sprite,
-                }
-                this.mapComponents.set(square.location, record);
-            }
+    private resize(): void {
+        let width = Math.max(1, PAGE.mapSpace.clientWidth);
+        let height = Math.max(1, PAGE.mapSpace.clientHeight);
+        this.app.renderer.resize(width, height);
+        this.camera.resize(width, height);
+        this.requestRender();
+    }
+
+    fit(): void {
+        this.camera.fit();
+        this.hover(null);
+        this.requestRender();
+    }
+
+    zoom(factor: number): void {
+        this.camera.zoomAt(factor, this.camera.width / 2, this.camera.height / 2);
+        this.hover(null);
+        this.requestRender();
+    }
+
+    private squareAt(point: Point | null): Square | null {
+        if (!point || !this.simMap) return null;
+        let {x, y} = this.camera.worldPoint(point.x, point.y);
+        return this.simMap[Math.floor(x / SPRITE_SIZE)]?.[Math.floor(y / SPRITE_SIZE)] || null;
+    }
+
+    private hover(point: Point | null): void {
+        let square = this.squareAt(point);
+        if (square === this.hovered) return;
+        this.hovered = square;
+        if (this.brushTimer !== null) this.brushSquare = square;
+        if (!this.pinned) this.inspectorDirty = true;
+        this.requestRender();
+    }
+
+    private pin(square: Square | null): void {
+        this.pinned = square;
+        if (square) PAGE.inspector.open = true;
+        this.refreshInspector();
+    }
+
+    refreshInspector(): void {
+        PAGE.year.textContent = 'Year ' + this.sim.turn;
+        this.inspectorDirty = true;
+        this.requestRender();
+    }
+
+    private renderInspector(): void {
+        let square = this.pinned || this.hovered;
+        PAGE.clearSelection.hidden = !this.pinned;
+        PAGE.inspectorMode.textContent = this.pinned ? 'Pinned' : square ? 'Tile' : 'Watershed';
+        if (square) {
+            Console.displaySquare(square, this.sim.superBasins.get(square.basin), square.flow.heightDiff);
+        } else {
+            Console.displayGeneralInfo();
         }
-        console.log(`mapContainer has ${this.mapContainer.children.length} children`);
     }
 
     setGodModeHandler(handler: (square: Square) => boolean): void {
-        this.godModeHandler = handler;
+        this.brushHandler = handler;
     }
 
-    startGodMode(square: Square): void {
-        this.stopGodMode();
-        this.godModeSquare = square;
-        if (!this.godModeHandler || !this.godModeHandler(square)) return;
-        this.godModeTimer = window.setInterval(() => {
-            if (this.godModeSquare) this.godModeHandler(this.godModeSquare);
+    setBrush(enabled: boolean, radius: number): void {
+        this.brushEnabled = enabled;
+        this.brushRadius = radius;
+        this.input.setBrush(enabled);
+        if (!enabled) this.stopBrush();
+        PAGE.hint.textContent = enabled ? 'Drag to sculpt · Hold Space to pan' : 'Drag to pan · Scroll to zoom · Click to pin a tile';
+        this.requestRender();
+    }
+
+    private startBrush(square: Square | null): void {
+        this.stopBrush();
+        this.brushSquare = square;
+        if (!square || !this.brushHandler?.(square)) return;
+        this.brushTimer = window.setInterval(() => {
+            if (this.brushSquare) this.brushHandler(this.brushSquare);
         }, 200);
     }
 
-    stopGodMode(): void {
-        if (this.godModeTimer !== null) window.clearInterval(this.godModeTimer);
-        this.godModeTimer = null;
+    private stopBrush(): void {
+        if (this.brushTimer !== null) window.clearInterval(this.brushTimer);
+        this.brushTimer = null;
+        this.brushSquare = null;
     }
 
     renderRivers(sim: Sim): void {
         this.riverManager.getRivers(sim);
-        this.riverManager.draw(this.mapContainer);
+        this.riverManager.draw(this.riverLayer);
+        this.details.clear();
+        this.requestRender();
     }
 
-    createColorMap(mapType='base'): void {
-        this.mapComponents.forEach((val) => {
-            let baseColor = this.getBaseTint(mapType, val.square);
-            val.sprite.tint = SpriteUtil.getColorCode(baseColor[0], baseColor[1], baseColor[2]);
-        })
+    private requestRender(): void {
+        if (this.frame !== null) return;
+        this.frame = requestAnimationFrame(() => {
+            this.frame = null;
+            let {x, y, width, height, scale, fitScale} = this.camera;
+            this.mapContainer.position.set(x, y);
+            this.mapContainer.scale.set(scale);
+            PAGE.zoomLevel.textContent = Math.round(scale / fitScale * 100) + '%';
+
+            if (this.simMap) {
+                let topLeft = this.camera.worldPoint(0, 0);
+                let bottomRight = this.camera.worldPoint(width, height);
+                let closeUp = scale * SPRITE_SIZE >= Math.max(16, Math.sqrt(width * height / 5500));
+                this.details.update(this.simMap, {
+                    left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y,
+                }, closeUp && this.showDetails);
+                this.riverManager.setDetailed(closeUp && this.showDetails, this.riverLayer);
+                this.drawSelection();
+                if (this.inspectorDirty) {
+                    this.inspectorDirty = false;
+                    this.renderInspector();
+                }
+            }
+            this.app.render();
+        });
+    }
+
+    private drawSelection(): void {
+        this.selection.clear();
+        let square = this.pinned || this.hovered;
+        if (square) {
+            let x = square.i * SPRITE_SIZE, y = square.j * SPRITE_SIZE;
+            this.selection.lineStyle(1.4 / this.camera.scale, 0xf9edbd);
+            this.selection.drawRect(x, y, SPRITE_SIZE, SPRITE_SIZE);
+        }
+        if (this.brushEnabled && this.hovered) {
+            let x = (this.hovered.i + 0.5) * SPRITE_SIZE;
+            let y = (this.hovered.j + 0.5) * SPRITE_SIZE;
+            this.selection.lineStyle(1 / this.camera.scale, 0xf9edbd, 0.8);
+            this.selection.drawCircle(x, y, this.brushRadius * SPRITE_SIZE);
+        }
+    }
+
+    private paintTerrain(colorAt: (square: Square) => number): void {
+        let pixels = this.terrainPixels.data;
+        for (let i = 0; i < this.simSize; i++) {
+            for (let j = 0; j < this.simSize; j++) {
+                let color = colorAt(this.simMap[i][j]);
+                let index = (j * this.simSize + i) * 4;
+                pixels[index] = (color >> 16) & 255;
+                pixels[index + 1] = (color >> 8) & 255;
+                pixels[index + 2] = color & 255;
+                pixels[index + 3] = 255;
+            }
+        }
+        this.terrainContext.putImageData(this.terrainPixels, 0, 0);
+        let texture = this.terrainSprite.texture;
+        // The canvas keeps the same texture when a new watershed is generated.
+        texture.baseTexture.setRealSize(this.simSize, this.simSize);
+        texture.update();
+        this.requestRender();
+    }
+
+    createColorMap(mapType = 'base'): void {
+        this.showDetails = mapType === 'base';
+        this.paintTerrain(square => {
+            let color = this.getBaseTint(mapType, square);
+            return SpriteUtil.getColorCode(color[0], color[1], color[2]);
+        });
     }
 
     getBaseTint(mapType: string, square: Square): number[] {
@@ -203,21 +330,21 @@ export class MapContainer {
 
     createAlphaColorMap(baseMapType: string, alphaMapType: string): void {
         const isBasinBoundary = alphaMapType === 'basin' ? basinBoundaryTest(this.sim.superBasins) : undefined;
-        this.mapComponents.forEach((val) => {
-            let baseColor = this.getBaseTint(baseMapType, val.square);
+        this.showDetails = false;
+        this.paintTerrain(square => {
+            let baseColor = this.getBaseTint(baseMapType, square);
             let alphaColor = isBasinBoundary
-                ? (isBasinBoundary(val.square.edgeOf) ? [200, 0, 0] : [100, 100, 100])
-                : this.getAlphaTint(alphaMapType, val.square);
+                ? (isBasinBoundary(square.edgeOf) ? [200, 0, 0] : [100, 100, 100])
+                : this.getAlphaTint(alphaMapType, square);
             let alpha = alphaMapType === 'flora' ? 0.4 : COLOR.OVERLAY_ALPHA;
             if (alphaMapType === 'sedimentation') {
-                let sedimentation = val.square.flow.currentSedimentation > 0
-                    ? val.square.flow.currentSedimentation : val.square.flow.totalSedimentation;
+                let sedimentation = square.flow.currentSedimentation > 0
+                    ? square.flow.currentSedimentation : square.flow.totalSedimentation;
                 let magnitude = Math.min(Math.abs(sedimentation), 100);
                 alpha = magnitude < 0.05 ? 0
                     : 0.1 + 0.45 * Math.log1p(magnitude) / Math.log1p(100);
             }
-            let tint = SpriteUtil.alphaBlend(alphaColor, baseColor, alpha);
-            val.sprite.tint = tint;
+            return SpriteUtil.alphaBlend(alphaColor, baseColor, alpha);
         })
     }
 

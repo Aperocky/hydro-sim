@@ -99,6 +99,16 @@ export class Console {
             {label: 'Deposit', value: hasFlow && square.flow.sedimentation > 0 ? Console.displaySedimentDepth(square.flow.sedimentation) : '—'},
         ]);
 
+        if (square.flow.outFlows.length > 1) {
+            let branches = square.flow.outFlows.filter(flow => flow.volume > 0);
+            if (branches.length > 1) {
+                Console.appendSection('Distributaries', branches.map(flow => ({
+                    label: constants.DIRECTION_DESCRIPTION.get(flow.direction),
+                    value: `${Console.displayVolume(flow.volume)} · ${trimNumber(100 * flow.volume / square.flow.flowVolume)}%`,
+                })));
+            }
+        }
+
         let soilRows: InfoRow[] = [
             {label: 'Aquifer', value: Console.displayVolume(roundTo(square.flow.aquifer, 1000))},
             {label: 'Aq max', value: Console.displayVolume(roundTo(square.flow.aquiferMax, 1000))},

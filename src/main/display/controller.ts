@@ -40,36 +40,38 @@ export class StateController {
         this.simAdapter = new SimAdapter()
         this.mapContainer.initialize(this.simAdapter.sim);
         this.mapContainer.setGodModeHandler((square) => this.applyGodMode(square));
+        this.refreshColors();
     }
 
     reloadMap() {
         this.simAdapter.reloadSim();
         this.mapContainer.initialize(this.simAdapter.sim);
+        this.refreshColors();
     }
 
     changeBaseDisplayState(displayState: DisplayState): void {
         if (this.displayState == displayState) {
             return;
         }
-        this.mapContainer.createColorMap(displayState);
         this.displayState = displayState;
+        this.refreshColors();
     }
 
     changeAlphaDisplayState(alphaDisplayState: AlphaDisplayState): void {
         if (this.alphaDisplayState == alphaDisplayState) {
             return;
         }
-        if (alphaDisplayState == AlphaDisplayState.NONE) {
-            this.mapContainer.createColorMap(this.displayState);
-            this.alphaDisplayState = AlphaDisplayState.NONE;
-            return;
-        }
-        this.mapContainer.createAlphaColorMap(this.displayState, alphaDisplayState);
         this.alphaDisplayState = alphaDisplayState;
+        this.refreshColors();
     }
 
     private refreshDisplay(): void {
         this.mapContainer.renderRivers(this.simAdapter.sim);
+        this.refreshColors();
+        this.mapContainer.refreshInspector();
+    }
+
+    private refreshColors(): void {
         if (this.alphaDisplayState != AlphaDisplayState.NONE) {
             this.mapContainer.createAlphaColorMap(this.displayState, this.alphaDisplayState);
         } else {
@@ -94,11 +96,13 @@ export class StateController {
 
     changeGodModeAction(action: GodModeAction): GodModeAction {
         this.godModeAction = this.godModeAction === action ? GodModeAction.NONE : action;
+        this.mapContainer.setBrush(this.godModeAction !== GodModeAction.NONE, this.godModeSize);
         return this.godModeAction;
     }
 
     changeGodModeSize(size: number): void {
         this.godModeSize = size;
+        this.mapContainer.setBrush(this.godModeAction !== GodModeAction.NONE, this.godModeSize);
     }
 
     changeGodModeAmplitude(amplitude: number): void {

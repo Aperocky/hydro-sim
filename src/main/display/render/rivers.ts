@@ -30,6 +30,8 @@ export class RiverManager {
 
     graphics: PIXI.Graphics;
     currentRivers: RiverLine[];
+    private detailGraphics: PIXI.Graphics | null = null;
+    private detailDirty = true;
 
     constructor() {
         this.graphics = new PIXI.Graphics();
@@ -102,6 +104,27 @@ export class RiverManager {
 
     draw(mapContainer: PIXI.Container) {
         this.graphics.clear();
+        this.detailDirty = true;
+        this.drawLines(this.graphics, false, 0x10a5f5);
+        if (this.graphics.parent !== mapContainer) mapContainer.addChild(this.graphics);
+    }
+
+    setDetailed(detailed: boolean, mapContainer: PIXI.Container): void {
+        this.graphics.visible = !detailed;
+        if (detailed && !this.detailGraphics) {
+            this.detailGraphics = new PIXI.Graphics();
+            mapContainer.addChild(this.detailGraphics);
+        }
+        if (!this.detailGraphics) return;
+        this.detailGraphics.visible = detailed;
+        if (!detailed || !this.detailDirty) return;
+        this.detailDirty = false;
+        this.detailGraphics.clear();
+        this.drawLines(this.detailGraphics, true, 0x264c40, 0.30);
+        this.drawLines(this.detailGraphics, true, 0x48acce);
+    }
+
+    private drawLines(graphics: PIXI.Graphics, detailed: boolean, color: number, bankWidth = 0): void {
         this.currentRivers.forEach((river) => {
             let x = river.loc.i * SPRITE_SIZE + SPRITE_SIZE/2;
             let y = river.loc.j * SPRITE_SIZE + SPRITE_SIZE/2;
@@ -112,11 +135,19 @@ export class RiverManager {
                 ? 0.5 / Math.sqrt(dx * dx + dy * dy) : 0;
             let start = river.loc.submerged ? 0.5 - overlap : 0;
             let end = river.flowTo.submerged ? 0.5 + overlap : 1;
-            this.graphics.lineStyle(river.width, 0x10a5f5);
-            this.graphics.moveTo(x + dx * start, y + dy * start);
-            this.graphics.lineTo(x + dx * end, y + dy * end);
+            let width = detailed ? Math.min(1.75, river.width * 0.57) + bankWidth : river.width;
+            let startX = x + dx * start, startY = y + dy * start;
+            let endX = x + dx * end, endY = y + dy * end;
+            if (detailed) {
+                let turn = (Math.imul(river.loc.i, 31) + river.loc.j + river.flowTo.j) % 2 ? 0.08 : -0.08;
+                graphics.lineStyle(width, color);
+                graphics.moveTo(startX, startY);
+                graphics.quadraticCurveTo((startX + endX) / 2 - dy * turn, (startY + endY) / 2 + dx * turn, endX, endY);
+            } else {
+                graphics.lineStyle(width, color);
+                graphics.moveTo(startX, startY);
+                graphics.lineTo(endX, endY);
+            }
         });
-        mapContainer.addChild(this.graphics);
-        this.currentRivers = [];
     }
 }

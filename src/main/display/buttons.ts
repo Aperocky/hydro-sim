@@ -3,74 +3,36 @@ import { controller } from './main';
 import { DisplayState, AlphaDisplayState } from './controller';
 import { GodModeAction } from '../sim/util/godMode';
 
-
 export function registerButtons(): void {
     let buttons = PAGE.buttons;
-    let baseToggler = true;
-    let floraToggler = true;
-    buttons.loadButton.addEventListener('click', () => {
-        controller.reloadMap();
-    })
-    buttons.altButton.addEventListener('click', () => {
-        if (baseToggler) {
-            controller.changeBaseDisplayState(DisplayState.ALTITUDE);
-        } else {
-            controller.changeBaseDisplayState(DisplayState.BASE);
-        }
-        baseToggler = !baseToggler;
-    });
-    let registerOverlay = (button: HTMLElement, state: AlphaDisplayState): void => {
-        let enabled = false;
-        button.addEventListener('click', () => {
-            controller.changeAlphaDisplayState(enabled ? AlphaDisplayState.NONE : state);
-            enabled = !enabled;
-        });
-    };
-    registerOverlay(buttons.precipButton, AlphaDisplayState.PRECIP);
-    registerOverlay(buttons.basinButton, AlphaDisplayState.BASIN);
-    registerOverlay(buttons.aquiferButton, AlphaDisplayState.AQUIFER);
-    buttons.runButton.addEventListener('click', () => {
-        controller.runTurn();
-    });
+    buttons.loadButton.addEventListener('click', () => controller.reloadMap());
+    buttons.mapLayer.addEventListener('change', () => controller.changeBaseDisplayState(buttons.mapLayer.value as DisplayState));
+    buttons.mapOverlay.addEventListener('change', () => controller.changeAlphaDisplayState(buttons.mapOverlay.value as AlphaDisplayState));
+    buttons.zoomIn.addEventListener('click', () => controller.mapContainer.zoom(1.5));
+    buttons.zoomOut.addEventListener('click', () => controller.mapContainer.zoom(1 / 1.5));
+    buttons.zoomFit.addEventListener('click', () => controller.mapContainer.fit());
+    buttons.runButton.addEventListener('click', () => controller.runTurn());
     buttons.decadeButton.addEventListener('click', () => {
-        let turns = 0
-        let timer = () => {
-            turns++;
-            if (turns > 10) {
+        buttons.decadeButton.disabled = true;
+        buttons.runButton.disabled = true;
+        let map = controller.simAdapter.sim;
+        let turns = 0;
+        function step(): void {
+            if (turns === 10 || controller.simAdapter.sim !== map) {
+                buttons.decadeButton.disabled = false;
+                buttons.runButton.disabled = false;
                 return;
-            } else {
-                controller.runTurn();
-                setTimeout(timer, 200);
             }
+            controller.runTurn();
+            turns++;
+            window.setTimeout(step, 200);
         }
-        timer();
-    });
-    buttons.floraButton.addEventListener('click', () => {
-        if (floraToggler) {
-            controller.changeBaseDisplayState(DisplayState.FLORA);
-        } else {
-            let displayState = baseToggler ? DisplayState.BASE : DisplayState.ALTITUDE;
-            controller.changeBaseDisplayState(displayState);
-        }
-        floraToggler = !floraToggler;
-    });
-    buttons.floraAlpha.addEventListener('click', () => {
-        if (floraToggler) {
-            controller.changeAlphaDisplayState(AlphaDisplayState.FLORA);
-        } else {
-            controller.changeAlphaDisplayState(AlphaDisplayState.NONE);
-        }
-        floraToggler = !floraToggler;
-    });
-    buttons.sedimentationButton.addEventListener('click', () => {
-        controller.changeAlphaDisplayState(
-            controller.alphaDisplayState === AlphaDisplayState.SEDIMENTATION
-                ? AlphaDisplayState.NONE : AlphaDisplayState.SEDIMENTATION);
+        step();
     });
     let selectGodMode = (action: GodModeAction): void => {
         let selected = controller.changeGodModeAction(action);
-        buttons.godPrecipButton.classList.toggle('active', selected === GodModeAction.PRECIPITATION);
-        buttons.godAltitudeButton.classList.toggle('active', selected === GodModeAction.ALTITUDE);
+        buttons.godPrecipButton.setAttribute('aria-pressed', String(selected === GodModeAction.PRECIPITATION));
+        buttons.godAltitudeButton.setAttribute('aria-pressed', String(selected === GodModeAction.ALTITUDE));
     };
     buttons.godPrecipButton.addEventListener('click', () => selectGodMode(GodModeAction.PRECIPITATION));
     buttons.godAltitudeButton.addEventListener('click', () => selectGodMode(GodModeAction.ALTITUDE));
@@ -82,26 +44,8 @@ export function registerButtons(): void {
         buttons.godAmplitudeValue.textContent = buttons.godAmplitude.value;
         controller.changeGodModeAmplitude(Number(buttons.godAmplitude.value));
     });
-    buttons.dryButton.addEventListener('click', () => {
-        controller.changePrecipitation(0.8);
-    });
-    buttons.wetButton.addEventListener('click', () => {
-        controller.changePrecipitation(1.2);
-    });
-    buttons.shiftButton.addEventListener('click', () => {
-        controller.shiftPrecipitation();
-    });
-    buttons.earthquakeButton.addEventListener('click', () => {
-        controller.earthquake();
-    });
-    let flatnessToggler = true;
-    buttons.flatnessButton.addEventListener('click', () => {
-        if (flatnessToggler) {
-            controller.changeBaseDisplayState(DisplayState.FLATNESS);
-        } else {
-            let displayState = baseToggler ? DisplayState.BASE : DisplayState.ALTITUDE;
-            controller.changeBaseDisplayState(displayState);
-        }
-        flatnessToggler = !flatnessToggler;
-    });
+    buttons.dryButton.addEventListener('click', () => controller.changePrecipitation(0.8));
+    buttons.wetButton.addEventListener('click', () => controller.changePrecipitation(1.2));
+    buttons.shiftButton.addEventListener('click', () => controller.shiftPrecipitation());
+    buttons.earthquakeButton.addEventListener('click', () => controller.earthquake());
 }

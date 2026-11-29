@@ -4,7 +4,6 @@ import dataStore from './helper/dataStore';
 import generalInfo from '../sim/read/generalInfo';
 import shiftPrecipitation from '../sim/util/precipitationShift';
 import earthquake from '../sim/util/earthquake';
-import { Console } from './console';
 import { Square } from '../components/square';
 import applyGodMode, { GodModeAction } from '../sim/util/godMode';
 
@@ -34,7 +33,6 @@ export class SimAdapter {
     shiftPrecipitation(): void {
         shiftPrecipitation(this.sim);
         dataStore.setGeneralInfo(generalInfo(this.sim));
-        Console.displayGeneralInfo();
     }
 
     earthquake(): void {
@@ -48,6 +46,5 @@ export class SimAdapter {
     run() {
         this.sim.run();
         dataStore.setGeneralInfo(generalInfo(this.sim));
-        Console.displayGeneralInfo();
     }
 }
