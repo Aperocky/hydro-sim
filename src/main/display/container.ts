@@ -210,8 +210,10 @@ export class MapContainer {
                     left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y,
                 };
                 this.middleTerrain.update(this.simMap, this.terrainPixels, bounds, middleOpacity, this.terrainTint);
-                this.details.update(this.simMap, this.terrainPixels, bounds, detailOpacity, this.terrainTint);
-                this.riverManager.setView(detailOpacity >= 0.5 ? 'close' : middleOpacity >= 0.5 ? 'middle' : 'overview', this.riverLayer);
+                let riverTerrain = detailOpacity > 0 ? this.riverManager.getTerrain() : null;
+                this.details.update(this.simMap, this.terrainPixels, bounds, detailOpacity, this.terrainTint, riverTerrain);
+                this.riverManager.setView(detailOpacity >= 0.5 ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
+                    this.riverLayer, scale, bounds, middleOpacity);
                 this.drawSelection();
                 if (this.inspectorDirty) {
                     this.inspectorDirty = false;

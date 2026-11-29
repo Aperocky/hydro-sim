@@ -3,6 +3,7 @@ import { SPRITE_SIZE } from '../../constant/constant';
 import { Point } from '../camera';
 
 export type RiverLine = {loc: Square; flowTo: Square; width: number};
+export type WorldBounds = {left: number; top: number; right: number; bottom: number};
 export type Reach = {
     river: RiverLine;
     start: Point;

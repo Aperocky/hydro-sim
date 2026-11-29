@@ -10,20 +10,24 @@ const SHALLOWS = colorCode(SHALLOW_WATER);
 const BANK = colorCode(WATER_BANK);
 
 type Stroke = {color: number; width: number; opacity: number};
+export const RIVER_PASSES = ['bank', 'shallows', 'water', 'riffles'] as const;
+export type RiverPass = typeof RIVER_PASSES[number];
 
-export function drawRiverReaches(graphics: PIXI.Graphics, reaches: Reach[], detailed: boolean): void {
-    if (!detailed) {
-        drawRiverStroke(graphics, reaches, reach => ({color: MIDDLE_WATER, width: reach.river.width, opacity: 1}), false);
-    } else {
-        drawRiverStroke(graphics, reaches, reach => ({color: BANK, width: channelWidth(reach) + 0.46, opacity: 0.58}), true);
-        drawRiverStroke(graphics, reaches, reach => ({color: SHALLOWS, width: channelWidth(reach) + 0.18, opacity: 0.95}), true);
-        drawRiverStroke(graphics, reaches, reach => ({color: RIVER_WATER, width: channelWidth(reach), opacity: 1}), true);
+export function drawRiverReaches(graphics: PIXI.Graphics, reaches: Reach[], detailed: boolean, pass: RiverPass): void {
+    switch (pass) {
+        case 'bank':
+            drawRiverStroke(graphics, reaches, reach => ({color: BANK, width: reach.river.width + Math.min(0.36, reach.river.width * 0.54), opacity: 0.43}), true);
+            break;
+        case 'shallows':
+            drawRiverStroke(graphics, reaches, reach => ({color: SHALLOWS, width: reach.river.width + Math.min(0.18, reach.river.width * 0.29), opacity: 0.79}), true);
+            break;
+        case 'water':
+            drawRiverStroke(graphics, reaches, reach => ({color: detailed ? RIVER_WATER : MIDDLE_WATER, width: reach.river.width, opacity: 1}), detailed);
+            break;
+        case 'riffles':
+            for (let reach of reaches) drawRiffles(graphics, reach, detailed);
+            break;
     }
-    for (let reach of reaches) drawRiffles(graphics, reach, detailed);
-}
-
-function channelWidth(reach: Reach): number {
-    return reach.river.width * 0.73;
 }
 
 function drawRiverStroke(graphics: PIXI.Graphics, reaches: Reach[], style: (reach: Reach) => Stroke, detailed: boolean): void {
@@ -93,7 +97,7 @@ function blendColor(from: number, to: number, fraction: number): number {
 function drawRiffles(graphics: PIXI.Graphics, reach: Reach, detailed: boolean): void {
     if (reach.gradient < (detailed ? 7 : 38) || reach.river.loc.submerged || reach.river.flowTo.submerged) return;
     let force = Math.min(1, reach.gradient / 72);
-    let width = detailed ? channelWidth(reach) : reach.river.width;
+    let width = reach.river.width;
     if (width < (detailed ? 0.40 : 0.75)) return;
     let count = detailed ? reach.gradient > 32 ? 3 : reach.gradient > 15 ? 2 : 1 : 1;
     for (let i = 0; i < count; i++) {

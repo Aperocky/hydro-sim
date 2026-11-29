@@ -6,13 +6,14 @@ import { drawMiddleTerrain, MIDDLE_TILE_SIZE } from './middleTerrain';
 import { CARDINAL_EDGES, downhillFaces, reliefLight, slopeVector } from './terrainRelief';
 import { forEachCrown, isCanopy, terrainRandom } from './canopy';
 import { Color, DEEP_WATER, SHALLOW_WATER, WATER_BANK, waterDepthShade } from './waterPalette';
+import { RiverTerrain } from './riverTerrain';
+import { WorldBounds } from './riverGeometry';
 
 const CHUNK_SIZE = 16;
 const GROUND_RESOLUTION = 12;
 const ART_TILE_SIZE = 48;
 const ATLAS_COLUMNS = 3;
 
-type Bounds = {left: number; top: number; right: number; bottom: number};
 type Sample = {ground: Color; tint: Color; light: number; depth: number; wet: number};
 type Prop = {sprite: number; density: number; size: number};
 export type TerrainTint = 'terrain' | 'continuous' | {colors: ImageData; edges: Uint8Array};
@@ -81,7 +82,8 @@ export class TerrainDetails {
         image.src = 'terrain-props.webp';
     }
 
-    update(map: Square[][], colors: ImageData, bounds: Bounds, opacity: number, tint: TerrainTint): void {
+    update(map: Square[][], colors: ImageData, bounds: WorldBounds, opacity: number, tint: TerrainTint,
+        rivers: RiverTerrain | null = null): void {
         this.layer.visible = opacity > 0;
         this.layer.alpha = opacity;
         if (!this.layer.visible) {
@@ -106,7 +108,7 @@ export class TerrainDetails {
                 let key = i + ',' + j;
                 needed.add(key);
                 if (this.chunks.has(key)) continue;
-                let sprite = this.drawChunk(map, colors, i * CHUNK_SIZE, j * CHUNK_SIZE, tint);
+                let sprite = this.drawChunk(map, colors, i * CHUNK_SIZE, j * CHUNK_SIZE, tint, rivers);
                 this.chunks.set(key, sprite);
                 this.layer.addChild(sprite);
             }
@@ -123,7 +125,8 @@ export class TerrainDetails {
         sprite.destroy({texture: true, baseTexture: true});
     }
 
-    private drawChunk(map: Square[][], colors: ImageData, startI: number, startJ: number, tint: TerrainTint): PIXI.Sprite {
+    private drawChunk(map: Square[][], colors: ImageData, startI: number, startJ: number,
+        tint: TerrainTint, rivers: RiverTerrain | null): PIXI.Sprite {
         let width = Math.min(CHUNK_SIZE, map.length - startI);
         let height = Math.min(CHUNK_SIZE, map.length - startJ);
         let close = this.view === 'close';
@@ -132,9 +135,9 @@ export class TerrainDetails {
         let context = surface.getContext('2d', {alpha: !close});
         if (close) {
             let basin = typeof tint === 'object' ? tint : null;
-            let ground = this.drawGround(map, basin?.colors ?? colors, startI, startJ, width, height, tint !== 'terrain');
+            let ground = this.drawGround(map, basin?.colors ?? colors, startI, startJ, width, height, tint !== 'terrain', rivers);
             context.drawImage(ground, 0, 0, surface.width, surface.height);
-            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, tint);
+            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, tint, rivers);
             if (basin) this.drawBasinEdges(context, basin.edges, map.length, startI, startJ, width, height);
         } else {
             drawMiddleTerrain(context, map, startI, startJ, width, height);
@@ -147,10 +150,14 @@ export class TerrainDetails {
     }
 
     private drawGround(map: Square[][], colors: ImageData, startI: number, startJ: number,
-        width: number, height: number, tinted: boolean): HTMLCanvasElement {
+        width: number, height: number, tinted: boolean, rivers: RiverTerrain | null): HTMLCanvasElement {
         let surface = canvas(width * GROUND_RESOLUTION, height * GROUND_RESOLUTION);
         let context = surface.getContext('2d');
         let image = context.createImageData(surface.width, surface.height);
+        let relief = rivers ? canvas(surface.width, surface.height) : null;
+        let reliefContext = relief?.getContext('2d');
+        let land = rivers?.paint(reliefContext, startI, startJ, width, height, GROUND_RESOLUTION)
+            ? context.createImageData(surface.width, surface.height) : null;
 
         // Samples are centered on tiles. A one-tile border keeps interpolation
         // identical where two chunks meet.
@@ -205,15 +212,27 @@ export class TerrainDetails {
                     image.data[offset + channel] = surfaceColor;
                 }
                 image.data[offset + 3] = 255;
+                if (land) land.data[offset + 3] = 255 * (1 - water);
             }
         }
         context.putImageData(image, 0, 0);
+        if (land) {
+            let mask = canvas(surface.width, surface.height);
+            mask.getContext('2d').putImageData(land, 0, 0);
+            reliefContext.globalCompositeOperation = 'destination-in';
+            reliefContext.drawImage(mask, 0, 0);
+            context.drawImage(relief, 0, 0);
+        }
         return surface;
     }
 
     private drawProps(context: CanvasRenderingContext2D, map: Square[][], startI: number, startJ: number,
-        width: number, height: number, tint: TerrainTint): void {
+        width: number, height: number, tint: TerrainTint, rivers: RiverTerrain | null): void {
         let cell = this.atlas.naturalWidth / ATLAS_COLUMNS;
+        let draw = (sprite: number, x: number, y: number, size: number, angle: number) => {
+            if (rivers && !rivers.canPlaceProp(x + startI, y + startJ, size)) return;
+            this.drawSprite(context, cell, sprite, x, y, size, angle);
+        };
         context.globalAlpha = tint === 'terrain' ? 1 : 0.74;
         // Draw neighboring props as well so crowns can cross chunk boundaries.
         for (let j = Math.max(0, startJ - 1); j < Math.min(map.length, startJ + height + 1); j++) {
@@ -231,7 +250,7 @@ export class TerrainDetails {
                         let variation = terrainRandom(i * 4 + index, j);
                         if (variation < 0.13) continue;
                         let alongEdge = (terrainRandom(i, j * 4 + index + 1) - 0.5) * 0.44;
-                        this.drawSprite(context, cell, prop.sprite,
+                        draw(prop.sprite,
                             i - startI + 0.5 + edge.di * 0.32 + edge.dj * alongEdge,
                             j - startJ + 0.5 + edge.dj * 0.32 + edge.di * alongEdge,
                             prop.size * mix(0.72, 1.18, variation),
@@ -249,12 +268,12 @@ export class TerrainDetails {
                     let y = j - startJ + 0.14 + terrainRandom(i * 13 + n, j * 17 + 2) * 0.72;
                     let size = prop.size * mix(0.78, 1.28, variation);
                     let index = prop.sprite === 7 && variation < 0.22 ? 5 : prop.sprite;
-                    this.drawSprite(context, cell, index, x, y, size, (variation - 0.5) * 0.6);
+                    draw(index, x, y, size, (variation - 0.5) * 0.6);
                 }
             }
         }
         forEachCrown(map, startI, startJ, width, height, crown => {
-            this.drawSprite(context, cell, crown.sprite, crown.x - startI, crown.y - startJ, crown.size, crown.angle);
+            draw(crown.sprite, crown.x - startI, crown.y - startJ, crown.size, crown.angle);
         });
     }
 

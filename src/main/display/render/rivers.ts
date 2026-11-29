@@ -3,8 +3,10 @@ import { Sim } from '../../sim/sim';
 import { RiverOutflow } from '../../components/flow';
 import { Square, SquareUtil } from '../../components/square';
 import * as constants from '../../constant/constant';
-import { curveReaches, Reach, RiverLine } from './riverGeometry';
-import { drawRiverReaches } from './riverStyle';
+import { curveReaches, Reach, RiverLine, WorldBounds } from './riverGeometry';
+import { drawRiverReaches, RIVER_PASSES, RiverPass } from './riverStyle';
+import { channelWidth, streamOpacity } from './riverScale';
+import { RiverTerrain } from './riverTerrain';
 
 
 const SPRITE_SIZE = constants.SPRITE_SIZE;
@@ -12,6 +14,9 @@ const VOLUME_START = 30000000;
 const VOLUME_ONE_PIXEL = 100000000;
 const VOLUME_MAX_WIDTH = 5000000000;
 const WIDTH_EXPONENT = Math.log(SPRITE_SIZE) / Math.log(VOLUME_MAX_WIDTH / VOLUME_ONE_PIXEL);
+const DETAIL_MIN_FLOW = 200_000;
+const CHUNK_SIZE = 16;
+const WIDTH_STEP = 1.24;
 
 
 type RiverView = 'overview' | 'middle' | 'close';
@@ -28,8 +33,13 @@ export class RiverManager {
 
     graphics: PIXI.Graphics;
     currentRivers: RiverLine[];
-    private terrainGraphics = new Map<RiverView, PIXI.Graphics>();
-    private reaches: Reach[] | null = null;
+    private detailLayer: PIXI.Container | null = null;
+    private reachChunks: Map<string, Map<number, Reach[]>> | null = null;
+    private passes = new Map<RiverPass, PIXI.Container>();
+    private renderedChunks = new Map<string, Map<number, PIXI.Graphics[]>>();
+    private sim: Sim;
+    private view: RiverView = 'overview';
+    private riverTerrain: RiverTerrain | null = null;
 
     constructor() {
         this.graphics = new PIXI.Graphics();
@@ -39,12 +49,16 @@ export class RiverManager {
     clear() {
         this.graphics.clear();
         this.currentRivers = [];
-        this.reaches = null;
-        this.terrainGraphics.forEach(graphics => graphics.clear());
+        this.resetDetail();
     }
 
     getRivers(sim: Sim) {
-        this.currentRivers = [];
+        this.sim = sim;
+        this.currentRivers = this.collectRivers(sim, VOLUME_START, volume => Math.max(0.4, getLineWidth(volume)));
+    }
+
+    private collectRivers(sim: Sim, minimum: number, widthOf: (volume: number) => number): RiverLine[] {
+        let rivers: RiverLine[] = [];
         let drawn = new Set<number>();
         let followed = new Set<number>();
         let continuation: Square[] = [];
@@ -57,13 +71,13 @@ export class RiverManager {
             // Lake tiles already supply the connection when both ends are water.
             if (square.submerged && flowTo.submerged) return;
             drawn.add(key);
-            this.currentRivers.push({loc: square, flowTo, width: Math.max(0.4, getLineWidth(outflow.volume))});
+            rivers.push({loc: square, flowTo, width: widthOf(outflow.volume)});
             if (!flowTo.submerged) continuation.push(flowTo);
         };
         for (let row of sim.map) {
             for (let square of row) {
                 for (let outflow of square.flow.outFlows) {
-                    if (outflow.volume >= VOLUME_START) append(square, outflow);
+                    if (outflow.volume >= minimum) append(square, outflow);
                 }
             }
         }
@@ -98,18 +112,14 @@ export class RiverManager {
                     bestAlignment = alignment;
                 }
             });
-            if (shore) this.currentRivers.push({loc: shore, flowTo: hold, width: Math.max(0.4, getLineWidth(outlet.volume))});
+            if (shore) rivers.push({loc: shore, flowTo: hold, width: widthOf(outlet.volume)});
         }
+        return rivers;
     }
 
     draw(mapContainer: PIXI.Container) {
         this.graphics.clear();
-        this.reaches = null;
-        for (let graphics of this.terrainGraphics.values()) {
-            mapContainer.removeChild(graphics);
-            graphics.destroy();
-        }
-        this.terrainGraphics.clear();
+        this.resetDetail();
 
         for (let {loc, flowTo, width} of this.currentRivers) {
             let x = (loc.i + 0.5) * SPRITE_SIZE;
@@ -127,15 +137,109 @@ export class RiverManager {
         if (this.graphics.parent !== mapContainer) mapContainer.addChild(this.graphics);
     }
 
-    setView(view: RiverView, mapContainer: PIXI.Container): void {
-        this.graphics.visible = view === 'overview';
-        this.terrainGraphics.forEach((graphics, level) => graphics.visible = level === view);
-        if (view === 'overview' || this.terrainGraphics.has(view)) return;
+    getTerrain(): RiverTerrain {
+        this.prepareDetail();
+        return this.riverTerrain;
+    }
 
-        let graphics = new PIXI.Graphics();
-        if (!this.reaches) this.reaches = curveReaches(this.currentRivers);
-        drawRiverReaches(graphics, this.reaches, view === 'close');
-        this.terrainGraphics.set(view, graphics);
-        mapContainer.addChild(graphics);
+    setView(view: RiverView, mapContainer: PIXI.Container, scale: number, bounds: WorldBounds, middleOpacity: number): void {
+        this.graphics.alpha = view === 'close' ? 0 : 1 - middleOpacity;
+        this.graphics.visible = this.graphics.alpha > 0;
+        if (view === 'overview') {
+            if (this.detailLayer) this.detailLayer.visible = false;
+            return;
+        }
+        if (!this.detailLayer) {
+            this.detailLayer = new PIXI.Container();
+            for (let pass of RIVER_PASSES) {
+                let layer = new PIXI.Container();
+                this.passes.set(pass, layer);
+                this.detailLayer.addChild(layer);
+            }
+        }
+        this.detailLayer.visible = true;
+        this.detailLayer.alpha = view === 'close' ? 1 : middleOpacity;
+        if (view !== this.view) {
+            for (let key of this.renderedChunks.keys()) this.dropChunk(key);
+        }
+        this.view = view;
+        this.prepareDetail();
+        if (this.detailLayer.parent !== mapContainer) mapContainer.addChild(this.detailLayer);
+
+        let chunk = CHUNK_SIZE * SPRITE_SIZE;
+        let left = Math.floor((bounds.left - SPRITE_SIZE * 2) / chunk);
+        let top = Math.floor((bounds.top - SPRITE_SIZE * 2) / chunk);
+        let right = Math.floor((bounds.right + SPRITE_SIZE * 2) / chunk);
+        let bottom = Math.floor((bounds.bottom + SPRITE_SIZE * 2) / chunk);
+        let wanted = new Set<string>();
+        for (let x = left; x <= right; x++) {
+            for (let y = top; y <= bottom; y++) {
+                let key = x + ',' + y;
+                let groups = this.reachChunks.get(key);
+                if (!groups) continue;
+                wanted.add(key);
+                this.renderChunk(key, groups, view === 'close', scale);
+            }
+        }
+        for (let key of this.renderedChunks.keys()) {
+            if (!wanted.has(key)) this.dropChunk(key);
+        }
+    }
+
+    private prepareDetail(): void {
+        if (this.reachChunks) return;
+        let reaches = curveReaches(this.collectRivers(this.sim, DETAIL_MIN_FLOW, channelWidth));
+        this.riverTerrain = new RiverTerrain(reaches);
+        this.reachChunks = new Map();
+        for (let reach of reaches) {
+            let {i, j} = reach.river.loc;
+            let key = Math.floor(i / CHUNK_SIZE) + ',' + Math.floor(j / CHUNK_SIZE);
+            let groups = this.reachChunks.get(key) ?? new Map<number, Reach[]>();
+            if (!groups.size) this.reachChunks.set(key, groups);
+            let band = Math.floor(Math.log(reach.river.width) / Math.log(WIDTH_STEP));
+            let group = groups.get(band) ?? [];
+            if (!group.length) groups.set(band, group);
+            group.push(reach);
+        }
+    }
+
+    private renderChunk(key: string, groups: Map<number, Reach[]>, detailed: boolean, scale: number): void {
+        let rendered = this.renderedChunks.get(key) ?? new Map<number, PIXI.Graphics[]>();
+        for (let [band, reaches] of groups) {
+            let projectedWidth = Math.pow(WIDTH_STEP, band + 0.5) * scale;
+            let opacity = streamOpacity(projectedWidth);
+            let parts = rendered.get(band);
+            if (!parts && opacity > 0) {
+                let passes = detailed ? RIVER_PASSES : ['water', 'riffles'] as const;
+                parts = passes.map(pass => {
+                    let graphics = new PIXI.Graphics();
+                    drawRiverReaches(graphics, reaches, detailed, pass);
+                    this.passes.get(pass).addChild(graphics);
+                    return graphics;
+                });
+                rendered.set(band, parts);
+            }
+            for (let graphics of parts ?? []) {
+                graphics.alpha = opacity;
+                graphics.visible = opacity > 0;
+            }
+        }
+        if (rendered.size) this.renderedChunks.set(key, rendered);
+    }
+
+    private dropChunk(key: string): void {
+        for (let parts of this.renderedChunks.get(key).values()) {
+            for (let graphics of parts) {
+                graphics.parent.removeChild(graphics);
+                graphics.destroy();
+            }
+        }
+        this.renderedChunks.delete(key);
+    }
+
+    private resetDetail(): void {
+        for (let key of this.renderedChunks.keys()) this.dropChunk(key);
+        this.reachChunks = null;
+        this.riverTerrain = null;
     }
 }

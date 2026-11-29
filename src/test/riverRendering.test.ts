@@ -11,6 +11,8 @@ jest.mock('pixi.js', () => ({
 
 import { RiverManager } from '../main/display/render/rivers';
 import { curveReaches, sampleReach } from '../main/display/render/riverGeometry';
+import { channelWidth, streamOpacity } from '../main/display/render/riverScale';
+import { RiverTerrain } from '../main/display/render/riverTerrain';
 import { SquareUtil } from '../main/components/square';
 
 test('renderer uses each branch volume and clears vanished rivers', () => {
@@ -183,4 +185,23 @@ test('a reach meets the lake surface and extends into the same lake square', () 
     expect(reach.end.x).toBeLessThan(6);
     expect(reach.end.y).toBeCloseTo(reach.end.x);
     expect(reach.gradient).toBeCloseTo(24 / Math.SQRT2);
+});
+
+test('small streams fade into view as their projected width grows', () => {
+    let creek = channelWidth(3_000_000);
+    let mainRiver = channelWidth(500_000_000);
+    expect(streamOpacity(creek * 3)).toBe(0);
+    expect(streamOpacity(creek * 8)).toBeGreaterThan(0);
+    expect(streamOpacity(creek * 8)).toBeLessThan(1);
+    expect(streamOpacity(creek * 19)).toBe(1);
+    expect(streamOpacity(mainRiver * 3)).toBe(1);
+});
+
+test('river terrain leaves room for a curved channel without clearing the whole tile', () => {
+    let sim = shorelineScene();
+    let [reach] = curveReaches([{loc: sim.map[0][0], flowTo: sim.map[1][1], width: 1}]);
+    let terrain = new RiverTerrain([reach]);
+    expect(terrain.canPlaceProp(0.9, 0.9, 0.5)).toBe(false);
+    expect(terrain.canPlaceProp(1.1, 1.1, 0.5)).toBe(false);
+    expect(terrain.canPlaceProp(1.3, 0.6, 0.5)).toBe(true);
 });
