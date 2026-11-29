@@ -4,7 +4,8 @@ import { SPRITE_SIZE } from '../../constant/constant';
 import { Biome, getBiome } from '../../sim/util/biome';
 import { drawMiddleTerrain, MIDDLE_TILE_SIZE } from './middleTerrain';
 import { MiddlePalette, paintMiddleBasinEdges, paintMiddleColors } from './middleColors';
-import { CARDINAL_EDGES, downhillFaces, reliefLight, slopeVector } from './terrainRelief';
+import { CARDINAL_EDGES, reliefLight, slopeVector } from './terrainRelief';
+import { drawDetailedCliffs } from './cliffArt';
 import { Crown, forEachCrown, isCanopy, terrainRandom } from './canopy';
 import { Color, DEEP_WATER, MARSH_GROUND, MARSH_SHALLOWS, MARSH_WATER, SHALLOW_WATER, WATER_BANK, waterDepthShade } from './waterPalette';
 import { RiverTerrain } from './riverTerrain';
@@ -36,7 +37,6 @@ const GROUND: Record<Exclude<Biome, Biome.Woodland>, Color> = {
 const PROPS: Partial<Record<Biome, Prop>> = {
     [Biome.Woodland]: {sprite: 0, density: 1.4, size: 0.54},
     [Biome.Grassland]: {sprite: 3, density: 0.22, size: 0.28},
-    [Biome.Cliff]: {sprite: 6, density: 1, size: 0.86},
     [Biome.Desert]: {sprite: 5, density: 0.19, size: 0.39},
     [Biome.SaltPan]: {sprite: 8, density: 0.63, size: 0.46},
 };
@@ -244,7 +244,8 @@ export class TerrainDetails {
         if (close) {
             let ground = this.drawGround(map, startI, startJ, width, height, rivers);
             context.drawImage(ground, 0, 0, surface.width, surface.height);
-            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, rivers, foreground);
+            let cliffs = drawDetailedCliffs(context, map, startI, startJ, width, height, resolution);
+            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, rivers, foreground, cliffs);
         } else {
             let dryMask = paintMiddleColors(context, map, palette, startI, startJ, width, height, resolution, rivers);
             let relief = canvas(surface.width, surface.height);
@@ -369,7 +370,7 @@ export class TerrainDetails {
     }
 
     private drawProps(context: CanvasRenderingContext2D, map: Square[][], startI: number, startJ: number,
-        width: number, height: number, rivers: RiverTerrain | null, foreground: Crown[]): void {
+        width: number, height: number, rivers: RiverTerrain | null, foreground: Crown[], cliffs: Set<Square>): void {
         let cell = this.atlas.naturalWidth / ATLAS_COLUMNS;
         let draw = (sprite: number, x: number, y: number, size: number, angle: number) => {
             if (rivers && !rivers.canPlaceProp(x + startI, y + startJ, size)) return;
@@ -379,6 +380,7 @@ export class TerrainDetails {
         for (let j = Math.max(0, startJ - 1); j < Math.min(map.length, startJ + height + 1); j++) {
             for (let i = Math.max(0, startI - 1); i < Math.min(map.length, startI + width + 1); i++) {
                 let square = map[i][j], biome = getBiome(square);
+                if (cliffs.has(square)) continue;
                 if (biome === Biome.Marsh) {
                     this.drawMarshPlants(square, map, startI, startJ, rivers, draw);
                     continue;
@@ -388,21 +390,6 @@ export class TerrainDetails {
                 if (!prop) continue;
                 let slope = slopeVector(map, square);
                 let incline = Math.hypot(slope.x, slope.y);
-                if (biome === Biome.Cliff) {
-                    let faces = downhillFaces(map, square);
-                    for (let [index, edge] of CARDINAL_EDGES.entries()) {
-                        if (!faces[index]) continue;
-                        let variation = terrainRandom(i * 4 + index, j);
-                        if (variation < 0.13) continue;
-                        let alongEdge = (terrainRandom(i, j * 4 + index + 1) - 0.5) * 0.44;
-                        draw(prop.sprite,
-                            i - startI + 0.5 + edge.di * 0.32 + edge.dj * alongEdge,
-                            j - startJ + 0.5 + edge.dj * 0.32 + edge.di * alongEdge,
-                            prop.size * mix(0.72, 1.18, variation),
-                            (edge.di ? Math.PI / 2 : 0) + (variation - 0.5) * 0.4);
-                    }
-                    if (faces.some(drop => drop > 0)) continue;
-                }
                 let patch = Math.sin(i * 0.63 + Math.sin(j * 0.64)) * Math.cos(j * 0.57 - i * 0.24);
                 let woodland = biome === Biome.Woodland ? woodlandAppearance(square.precipitation, square.altitude, incline) : null;
                 let density = woodland?.density ?? prop.density;
@@ -424,6 +411,7 @@ export class TerrainDetails {
             }
         }
         forEachCrown(map, startI, startJ, width, height, crown => {
+            if (cliffs.has(map[Math.floor(crown.x)]?.[Math.floor(crown.y)])) return;
             let placement = rivers?.canopyPlacement(crown.x, crown.y, crown.size, crown.sprite === 2);
             if (placement?.scale === 0) return;
             if (placement?.aboveRiver) {
