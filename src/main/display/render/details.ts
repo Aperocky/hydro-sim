@@ -16,6 +16,7 @@ const GROUND_RESOLUTION = 12;
 const ART_TILE_SIZE = 48;
 const ATLAS_COLUMNS = 3;
 const CHUNK_BUDGET_MS = 7;
+type ChunkPosition = {i: number; j: number; key: string};
 
 type Sample = {ground: Color; depth: number; wet: number; marsh: number};
 type Prop = {sprite: number; density: number; size: number};
@@ -59,7 +60,8 @@ export class TerrainDetails {
     private chunks = new Map<string, PIXI.Sprite>();
     private replacements: Map<string, PIXI.Sprite> | null = null;
     private visibleChunks = '';
-    private pending: {i: number; j: number; key: string}[] = [];
+    private pending: ChunkPosition[] = [];
+    private nearby: ChunkPosition[] = [];
 
     constructor(private view: 'middle' | 'close', private invalidate: () => void) {}
 
@@ -72,6 +74,7 @@ export class TerrainDetails {
         }
         this.visibleChunks = '';
         this.pending = [];
+        this.nearby = [];
     }
 
     invalidateChunks(): void {
@@ -84,6 +87,7 @@ export class TerrainDetails {
         }
         this.visibleChunks = '';
         this.pending = [];
+        this.nearby = [];
     }
 
     private loadAtlas(): void {
@@ -137,18 +141,22 @@ export class TerrainDetails {
             }
             for (let [key, sprite] of working) {
                 if (needed.has(key)) continue;
+                // Keep recently visited chunks on the immediate border for reverse drags.
+                let i = sprite.x / size, j = sprite.y / size;
+                if (i >= left - 1 && i <= right + 1 && j >= top - 1 && j <= bottom + 1) continue;
                 this.destroy(sprite);
                 working.delete(key);
             }
+            this.nearby = this.nearbyChunks(left, top, right, bottom, lastChunk, size, bounds, working);
         }
 
+        let previousFrameCoversView = this.replacements !== null && this.coversView(left, top, right, bottom);
+        // While panning inside an active tier, fill newly exposed ground before
+        // presenting the moved camera. Initial zoom and year refreshes can still stage.
+        let fillBeforeRender = opacity > 0 && this.layer.visible && !previousFrameCoversView;
         let deadline = performance.now() + CHUNK_BUDGET_MS;
-        while (this.pending.length && performance.now() < deadline) {
-            let {i, j, key} = this.pending.pop();
-            let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers, palette);
-            sprite.visible = this.replacements === null;
-            working.set(key, sprite);
-            this.layer.addChild(sprite);
+        while (this.pending.length && (fillBeforeRender || performance.now() < deadline)) {
+            this.addChunk(working, this.pending.pop(), map, rivers, palette);
         }
         let ready = this.pending.length === 0;
         if (ready && this.replacements) {
@@ -157,18 +165,47 @@ export class TerrainDetails {
             this.replacements = null;
             for (let sprite of this.chunks.values()) sprite.visible = true;
         }
-        let hasCompleteFrame = ready;
-        if (this.replacements) {
-            hasCompleteFrame = true;
-            for (let i = left; i <= right && hasCompleteFrame; i++) {
-                for (let j = top; j <= bottom && hasCompleteFrame; j++) {
-                    hasCompleteFrame = this.chunks.has(i + ',' + j);
-                }
+        this.layer.visible = opacity > 0 && (ready || previousFrameCoversView);
+        while (ready && opacity > 0 && this.nearby.length && performance.now() < deadline) {
+            this.addChunk(this.chunks, this.nearby.pop(), map, rivers, palette);
+        }
+        if (!ready || (opacity > 0 && this.nearby.length)) this.invalidate();
+        return ready;
+    }
+
+    private nearbyChunks(left: number, top: number, right: number, bottom: number, limit: number, size: number,
+        bounds: WorldBounds, working: Map<string, PIXI.Sprite>): ChunkPosition[] {
+        if (left > right || top > bottom) return [];
+        let nearby: {position: ChunkPosition; distance: number}[] = [];
+        for (let i = Math.max(0, left - 1); i <= Math.min(limit, right + 1); i++) {
+            for (let j = Math.max(0, top - 1); j <= Math.min(limit, bottom + 1); j++) {
+                if (i >= left && i <= right && j >= top && j <= bottom) continue;
+                let key = i + ',' + j;
+                if (working.has(key)) continue;
+                let distance = Math.max(bounds.left - (i + 1) * size, i * size - bounds.right, 0)
+                    + Math.max(bounds.top - (j + 1) * size, j * size - bounds.bottom, 0);
+                nearby.push({position: {i, j, key}, distance});
             }
         }
-        this.layer.visible = opacity > 0 && hasCompleteFrame;
-        if (!ready) this.invalidate();
-        return ready;
+        let budget = this.view === 'close' ? 8 : 18;
+        return nearby.sort((a, b) => a.distance - b.distance).slice(0, budget).reverse().map(entry => entry.position);
+    }
+
+    private addChunk(chunks: Map<string, PIXI.Sprite>, {i, j, key}: ChunkPosition, map: Square[][],
+        rivers: RiverTerrain | null, palette?: MiddlePalette): void {
+        let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers, palette);
+        sprite.visible = this.replacements === null;
+        chunks.set(key, sprite);
+        this.layer.addChild(sprite);
+    }
+
+    private coversView(left: number, top: number, right: number, bottom: number): boolean {
+        for (let i = left; i <= right; i++) {
+            for (let j = top; j <= bottom; j++) {
+                if (!this.chunks.has(i + ',' + j)) return false;
+            }
+        }
+        return true;
     }
 
     private destroy(sprite: PIXI.Sprite): void {
