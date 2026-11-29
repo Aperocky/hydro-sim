@@ -12,7 +12,7 @@ import generalInfo from '../sim/read/generalInfo';
 import { Biome, getBiome } from '../sim/util/biome';
 import { MapCamera, Point } from './camera';
 import { MapInput } from './mapInput';
-import { TerrainDetails, TerrainTint } from './render/details';
+import { TerrainDetails } from './render/details';
 import { reliefLight, slopeVector } from './render/terrainRelief';
 import * as constants from '../constant/constant';
 
@@ -46,7 +46,6 @@ export class MapContainer {
     private brushTimer: number | null = null;
     private brushRadius = 15;
     private brushEnabled = false;
-    private terrainTint: TerrainTint = 'terrain';
     private frame: number | null = null;
     private inspectorDirty = true;
 
@@ -185,6 +184,8 @@ export class MapContainer {
     renderRivers(sim: Sim): void {
         this.riverManager.getRivers(sim);
         this.riverManager.draw(this.riverLayer);
+        this.middleTerrain.clear();
+        this.details.clear();
         this.requestRender();
     }
 
@@ -202,17 +203,16 @@ export class MapContainer {
                 let bottomRight = this.camera.worldPoint(width, height);
                 let tileSize = scale * SPRITE_SIZE;
                 let middleStart = Math.max(9, Math.sqrt(width * height / 15000));
-                let detailStart = Math.max(29, middleStart * 2.5);
-                let detailOpacity = Math.max(0, Math.min(1, (tileSize - detailStart) / 11));
-                let middleOpacity = detailOpacity === 1 ? 0 : Math.max(0, Math.min(1, (tileSize - middleStart) / 5));
-                this.terrainSprite.visible = detailOpacity < 1;
+                let close = tileSize >= Math.max(34.5, middleStart * 2.5 + 5.5);
+                let middleOpacity = close ? 0 : Math.max(0, Math.min(1, (tileSize - middleStart) / 5));
+                this.terrainSprite.visible = !close;
                 let bounds = {
                     left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y,
                 };
-                this.middleTerrain.update(this.simMap, this.terrainPixels, bounds, middleOpacity, this.terrainTint);
-                let riverTerrain = detailOpacity > 0 ? this.riverManager.getTerrain() : null;
-                this.details.update(this.simMap, this.terrainPixels, bounds, detailOpacity, this.terrainTint, riverTerrain);
-                this.riverManager.setView(detailOpacity >= 0.5 ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
+                this.middleTerrain.update(this.simMap, bounds, middleOpacity);
+                let riverTerrain = close ? this.riverManager.getTerrain() : null;
+                this.details.update(this.simMap, bounds, Number(close), riverTerrain);
+                this.riverManager.setView(close ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
                     this.riverLayer, scale, bounds, middleOpacity);
                 this.drawSelection();
                 if (this.inspectorDirty) {
@@ -240,17 +240,19 @@ export class MapContainer {
         }
     }
 
-    private paintTerrain(colorAt: (square: Square, index: number) => number): void {
+    private paintTerrain(colorAt: (square: Square) => number): void {
         let pixels = this.terrainPixels.data;
         for (let i = 0; i < this.simSize; i++) {
             for (let j = 0; j < this.simSize; j++) {
-                let index = j * this.simSize + i;
-                this.writeTerrainPixel(pixels, index, colorAt(this.simMap[i][j], index));
+                let offset = (j * this.simSize + i) * 4;
+                let color = colorAt(this.simMap[i][j]);
+                pixels[offset] = (color >> 16) & 255;
+                pixels[offset + 1] = (color >> 8) & 255;
+                pixels[offset + 2] = color & 255;
+                pixels[offset + 3] = 255;
             }
         }
         this.terrainContext.putImageData(this.terrainPixels, 0, 0);
-        this.middleTerrain.clear();
-        this.details.clear();
         let texture = this.terrainSprite.texture;
         // The canvas keeps the same texture when a new watershed is generated.
         texture.baseTexture.setRealSize(this.simSize, this.simSize);
@@ -258,16 +260,7 @@ export class MapContainer {
         this.requestRender();
     }
 
-    private writeTerrainPixel(pixels: Uint8ClampedArray, index: number, color: number): void {
-        let offset = index * 4;
-        pixels[offset] = (color >> 16) & 255;
-        pixels[offset + 1] = (color >> 8) & 255;
-        pixels[offset + 2] = color & 255;
-        pixels[offset + 3] = 255;
-    }
-
     createColorMap(mapType = 'base'): void {
-        this.terrainTint = mapType === 'base' || mapType === 'flora' ? 'terrain' : 'continuous';
         this.paintTerrain(square => {
             let color = this.getBaseTint(mapType, square);
             return SpriteUtil.getColorCode(color[0], color[1], color[2]);
@@ -345,32 +338,12 @@ export class MapContainer {
     }
 
     createAlphaColorMap(baseMapType: string, alphaMapType: string): void {
-        // The Biome base map changes overview colors. Close-up analysis overlays
-        // still use the standard terrain underneath.
-        let biomeBase = baseMapType === 'flora';
-        if (alphaMapType === 'basin') {
-            const isBasinBoundary = basinBoundaryTest(this.sim.superBasins);
-            const colors = this.terrainContext.createImageData(this.simSize, this.simSize);
-            const edges = new Uint8Array(this.simSize * this.simSize);
-            this.terrainTint = {colors, edges};
-            this.paintTerrain((square, index) => {
-                let base = this.getBaseTint(baseMapType, square);
-                let neutral = SpriteUtil.alphaBlend([100, 100, 100], base, COLOR.OVERLAY_ALPHA);
-                let closeNeutral = biomeBase
-                    ? SpriteUtil.alphaBlend([100, 100, 100], this.getBaseTint('base', square), COLOR.OVERLAY_ALPHA) : neutral;
-                this.writeTerrainPixel(colors.data, index, closeNeutral);
-                if (!isBasinBoundary(square.edgeOf)) return neutral;
-                edges[index] = 1;
-                return SpriteUtil.alphaBlend([200, 0, 0], base, COLOR.OVERLAY_ALPHA);
-            });
-            return;
-        }
-        let closeColors = biomeBase && alphaMapType !== 'flora'
-            ? this.terrainContext.createImageData(this.simSize, this.simSize) : null;
-        this.terrainTint = alphaMapType === 'flora' ? 'terrain' : closeColors ? {colors: closeColors} : 'continuous';
-        this.paintTerrain((square, index) => {
+        const isBasinBoundary = alphaMapType === 'basin' ? basinBoundaryTest(this.sim.superBasins) : undefined;
+        this.paintTerrain(square => {
             let baseColor = this.getBaseTint(baseMapType, square);
-            let alphaColor = this.getAlphaTint(alphaMapType, square);
+            let alphaColor = isBasinBoundary
+                ? (isBasinBoundary(square.edgeOf) ? [200, 0, 0] : [100, 100, 100])
+                : this.getAlphaTint(alphaMapType, square);
             let alpha = alphaMapType === 'flora' ? 0.4 : COLOR.OVERLAY_ALPHA;
             if (alphaMapType === 'sedimentation') {
                 let sedimentation = square.flow.currentSedimentation > 0
@@ -378,10 +351,6 @@ export class MapContainer {
                 let magnitude = Math.min(Math.abs(sedimentation), 100);
                 alpha = magnitude < 0.05 ? 0
                     : 0.1 + 0.45 * Math.log1p(magnitude) / Math.log1p(100);
-            }
-            if (closeColors) {
-                let closeBase = this.getBaseTint('base', square);
-                this.writeTerrainPixel(closeColors.data, index, SpriteUtil.alphaBlend(alphaColor, closeBase, alpha));
             }
             return SpriteUtil.alphaBlend(alphaColor, baseColor, alpha);
         })

@@ -14,9 +14,8 @@ const GROUND_RESOLUTION = 12;
 const ART_TILE_SIZE = 48;
 const ATLAS_COLUMNS = 3;
 
-type Sample = {ground: Color; tint: Color; light: number; depth: number; wet: number; marsh: number};
+type Sample = {ground: Color; depth: number; wet: number; marsh: number};
 type Prop = {sprite: number; density: number; size: number};
-export type TerrainTint = 'terrain' | 'continuous' | {colors: ImageData; edges?: Uint8Array};
 
 const GROUND: Record<Biome, Color> = {
     [Biome.Water]: [116, 124, 87],
@@ -81,8 +80,7 @@ export class TerrainDetails {
         image.src = 'terrain-props.webp';
     }
 
-    update(map: Square[][], colors: ImageData, bounds: WorldBounds, opacity: number, tint: TerrainTint,
-        rivers: RiverTerrain | null = null): void {
+    update(map: Square[][], bounds: WorldBounds, opacity: number, rivers: RiverTerrain | null = null): void {
         this.layer.visible = opacity > 0;
         this.layer.alpha = opacity;
         if (!this.layer.visible) {
@@ -107,7 +105,7 @@ export class TerrainDetails {
                 let key = i + ',' + j;
                 needed.add(key);
                 if (this.chunks.has(key)) continue;
-                let sprite = this.drawChunk(map, colors, i * CHUNK_SIZE, j * CHUNK_SIZE, tint, rivers);
+                let sprite = this.drawChunk(map, i * CHUNK_SIZE, j * CHUNK_SIZE, rivers);
                 this.chunks.set(key, sprite);
                 this.layer.addChild(sprite);
             }
@@ -124,8 +122,7 @@ export class TerrainDetails {
         sprite.destroy({texture: true, baseTexture: true});
     }
 
-    private drawChunk(map: Square[][], colors: ImageData, startI: number, startJ: number,
-        tint: TerrainTint, rivers: RiverTerrain | null): PIXI.Sprite {
+    private drawChunk(map: Square[][], startI: number, startJ: number, rivers: RiverTerrain | null): PIXI.Sprite {
         let width = Math.min(CHUNK_SIZE, map.length - startI);
         let height = Math.min(CHUNK_SIZE, map.length - startJ);
         let close = this.view === 'close';
@@ -133,11 +130,9 @@ export class TerrainDetails {
         let surface = canvas(width * resolution, height * resolution);
         let context = surface.getContext('2d', {alpha: !close});
         if (close) {
-            let analysis = typeof tint === 'object' ? tint : null;
-            let ground = this.drawGround(map, analysis?.colors ?? colors, startI, startJ, width, height, tint !== 'terrain', rivers);
+            let ground = this.drawGround(map, startI, startJ, width, height, rivers);
             context.drawImage(ground, 0, 0, surface.width, surface.height);
-            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, tint, rivers);
-            if (analysis?.edges) this.drawBasinEdges(context, analysis.edges, map.length, startI, startJ, width, height);
+            if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, rivers);
         } else {
             drawMiddleTerrain(context, map, startI, startJ, width, height);
         }
@@ -148,8 +143,8 @@ export class TerrainDetails {
         return sprite;
     }
 
-    private drawGround(map: Square[][], colors: ImageData, startI: number, startJ: number,
-        width: number, height: number, tinted: boolean, rivers: RiverTerrain | null): HTMLCanvasElement {
+    private drawGround(map: Square[][], startI: number, startJ: number,
+        width: number, height: number, rivers: RiverTerrain | null): HTMLCanvasElement {
         let surface = canvas(width * GROUND_RESOLUTION, height * GROUND_RESOLUTION);
         let context = surface.getContext('2d');
         let image = context.createImageData(surface.width, surface.height);
@@ -167,12 +162,10 @@ export class TerrainDetails {
                 let x = Math.max(0, Math.min(map.length - 1, startI + i));
                 let y = Math.max(0, Math.min(map.length - 1, startJ + j));
                 let square = map[x][y], biome = getBiome(square);
-                let offset = (y * colors.width + x) * 4;
-                let tint: Color = [colors.data[offset], colors.data[offset + 1], colors.data[offset + 2]];
                 let light = reliefLight(slopeVector(map, square));
                 let shade = square.submerged ? 1 : 1 + light * 0.32;
                 let ground = GROUND[biome].map(channel => channel * shade) as Color;
-                column.push({ground, tint, light, wet: square.submerged ? 1 : 0,
+                column.push({ground, wet: square.submerged ? 1 : 0,
                     depth: square.submerged ? square.depth : 0, marsh: biome === Biome.Marsh ? 1 : 0});
             }
             samples.push(column);
@@ -201,7 +194,6 @@ export class TerrainDetails {
                 let deep = smooth(coast) * waterDepthShade(depth);
                 let ripple = water > 0 ? Math.sin(wy * 1.07 + Math.sin(wx * 0.21)) * 2 : 0;
                 let shallows = smooth(1 - Math.abs(coast - 0.66) / 0.16) * 0.32;
-                let light = a.light * ab + b.light * bb + c.light * cb + d.light * db;
                 let offset = (y * surface.width + x) * 4;
                 for (let channel = 0; channel < 3; channel++) {
                     let ground = a.ground[channel] * ab + b.ground[channel] * bb + c.ground[channel] * cb + d.ground[channel] * db;
@@ -211,12 +203,7 @@ export class TerrainDetails {
                     let land = mix(ground, mix(WATER_BANK[channel], MARSH_SHALLOWS[channel], wetlandFringe), bank);
                     let moss = marsh * Math.max(0, patch);
                     land = mix(land, MARSH_WATER[channel], moss * 0.6);
-                    let surfaceColor = mix(land + grain * 13 + patch * 10, lake + ripple + grain * 5, water);
-                    if (tinted) {
-                        let tint = a.tint[channel] * ab + b.tint[channel] * bb + c.tint[channel] * cb + d.tint[channel] * db;
-                        surfaceColor = mix(surfaceColor, tint * (1 + light * (1 - water) * 0.21) + grain * 8, 0.77);
-                    }
-                    image.data[offset + channel] = surfaceColor;
+                    image.data[offset + channel] = mix(land + grain * 13 + patch * 10, lake + ripple + grain * 5, water);
                 }
                 image.data[offset + 3] = 255;
                 if (land) land.data[offset + 3] = 255 * (1 - water);
@@ -234,13 +221,12 @@ export class TerrainDetails {
     }
 
     private drawProps(context: CanvasRenderingContext2D, map: Square[][], startI: number, startJ: number,
-        width: number, height: number, tint: TerrainTint, rivers: RiverTerrain | null): void {
+        width: number, height: number, rivers: RiverTerrain | null): void {
         let cell = this.atlas.naturalWidth / ATLAS_COLUMNS;
         let draw = (sprite: number, x: number, y: number, size: number, angle: number) => {
             if (rivers && !rivers.canPlaceProp(x + startI, y + startJ, size)) return;
             this.drawSprite(context, cell, sprite, x, y, size, angle);
         };
-        context.globalAlpha = tint === 'terrain' ? 1 : 0.74;
         // Draw neighboring props as well so crowns can cross chunk boundaries.
         for (let j = Math.max(0, startJ - 1); j < Math.min(map.length, startJ + height + 1); j++) {
             for (let i = Math.max(0, startI - 1); i < Math.min(map.length, startI + width + 1); i++) {
@@ -310,18 +296,6 @@ export class TerrainDetails {
             let byRiver = bank > 0 && bank < 0.88;
             if (!byRiver && n >= 3) continue;
             draw(4, x - startI, y - startJ, 0.29 + seed * 0.29, (seed - 0.5) * 0.8);
-        }
-    }
-
-    private drawBasinEdges(context: CanvasRenderingContext2D, edges: Uint8Array, size: number,
-        startI: number, startJ: number, width: number, height: number): void {
-        context.globalAlpha = 1;
-        context.fillStyle = 'rgba(196, 58, 46, 0.31)';
-        for (let j = 0; j < height; j++) {
-            for (let i = 0; i < width; i++) {
-                if (!edges[(startJ + j) * size + startI + i]) continue;
-                context.fillRect(i * ART_TILE_SIZE, j * ART_TILE_SIZE, ART_TILE_SIZE, ART_TILE_SIZE);
-            }
         }
     }
 
