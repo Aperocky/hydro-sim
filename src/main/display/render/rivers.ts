@@ -193,7 +193,7 @@ export class RiverManager {
             let opacity = streamOpacity(projectedWidth);
             let parts = rendered.get(band);
             if (!parts && opacity > 0) {
-                let passes = detailed ? RIVER_PASSES : ['shore', 'water', 'riffles'] as const;
+                let passes = detailed ? RIVER_PASSES : ['shore', 'water'] as const;
                 parts = passes.map(pass => {
                     let graphics = new PIXI.Graphics();
                     drawRiverReaches(graphics, reaches, detailed, pass);

@@ -27,8 +27,8 @@ test('renderer uses each branch volume and clears vanished rivers', () => {
     let manager = new RiverManager();
     let container: any = {addChild: jest.fn()};
     manager.getRivers(sim);
-    expect(manager.currentRivers[0].width).toBeCloseTo(0.722741409177 * 0.8, 6);
-    expect(manager.currentRivers[1].width).toBeCloseTo(1.097432548980 * 0.8, 6);
+    expect(manager.currentRivers[0].width).toBeCloseTo(0.722741409177, 6);
+    expect(manager.currentRivers[1].width).toBeCloseTo(1.097432548980, 6);
     manager.draw(container);
     expect((manager.graphics as any).segments).toHaveLength(2);
     source.flow.outFlows = [];
@@ -130,8 +130,8 @@ test('branches at or above 30M remain visible', () => {
     manager.getRivers({size: 2, map, superBasins: new Map()} as any);
     expect(manager.currentRivers).toHaveLength(2);
     for (let river of manager.currentRivers) {
-        expect(river.width).toBeGreaterThan(0.52);
-        expect(river.width).toBeLessThan(0.8);
+        expect(river.width).toBeGreaterThan(0.65);
+        expect(river.width).toBeLessThan(1);
     }
 });
 
@@ -144,7 +144,7 @@ test.each([100000000, 5000000000, 1e15])('flow %s respects width endpoints', vol
     let manager = new RiverManager();
     manager.getRivers({size: 2, map: [[source, target],
         [SquareUtil.createSquare(0, 0), SquareUtil.createSquare(0, 0)]], superBasins: new Map()} as any);
-    expect(manager.currentRivers[0].width).toBe(volume === 100000000 ? 0.8 : 3.2);
+    expect(manager.currentRivers[0].width).toBe(volume === 100000000 ? 1 : 4);
 });
 
 test('each doubling of flow gives the same proportional increase in width', () => {
@@ -304,18 +304,23 @@ test('a 10 m reach draws bubbles and a 20 m reach reaches full whitewater', () =
     expect(rapids).toEqual(foamAt(90));
 });
 
-test('the overview lightens with gradient and starts banks above 300M', () => {
+test('the original overview keeps its plain blue stroke even for large, steep rivers', () => {
     let sim = shorelineScene();
     let loc = sim.map[0][0], flowTo = sim.map[1][0];
+    loc.altitude = 30;
     let graphics = recordingGraphics();
-    function paint(gradient: number, volume: number): number[] {
-        graphics.lineStyle.mockClear();
-        loc.altitude = gradient;
-        drawOverviewRivers(graphics as any, [{loc, flowTo, width: 1, volume}]);
-        return graphics.lineStyle.mock.calls.map(call => call[1]);
-    }
-    expect(paint(4, 300_000_000)).toEqual([0x10a5f5]);
-    expect(paint(10, 300_000_000)[0]).toBeGreaterThan(paint(4, 300_000_000)[0]);
-    expect(paint(20, 300_000_000)[0]).toBeGreaterThan(paint(10, 300_000_000)[0]);
-    expect(paint(20, 300_000_001)).toHaveLength(2);
+    drawOverviewRivers(graphics as any, [{loc, flowTo, width: 1.6, volume: 1_000_000_000}]);
+    expect(graphics.lineStyle.mock.calls).toEqual([[1.6, 0x10a5f5]]);
+});
+
+test('middle zoom keeps banks but skips gradient-driven foam', () => {
+    let sim = shorelineScene();
+    let loc = sim.map[0][0], flowTo = sim.map[1][0];
+    loc.altitude = 30;
+    let graphics = recordingGraphics();
+    let reaches = curveReaches([{loc, flowTo, width: 1.6, volume: 1_000_000_000}]);
+    drawRiverReaches(graphics as any, reaches, false, 'riffles');
+    expect(graphics.lineStyle).not.toHaveBeenCalled();
+    drawRiverReaches(graphics as any, reaches, false, 'shore');
+    expect(graphics.bezierCurveTo).toHaveBeenCalled();
 });

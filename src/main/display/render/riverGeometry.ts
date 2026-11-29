@@ -38,10 +38,6 @@ function waterLevel(square: Square): number {
     return square.altitude + (square.submerged ? square.depth : 0);
 }
 
-export function reachGradient({loc, flowTo}: RiverLine, distance: number): number {
-    return Math.max(0, (waterLevel(loc) - waterLevel(flowTo)) / distance);
-}
-
 export function curveReaches(rivers: RiverLine[], map?: Square[][]): Reach[] {
     let incoming = new Map<Square, RiverLine>();
     let outgoing = new Map<Square, RiverLine>();
@@ -91,7 +87,7 @@ export function curveReaches(rivers: RiverLine[], map?: Square[][]): Reach[] {
             river, start, end,
             controlFrom: {x: start.x + from.x * handle, y: start.y + from.y * handle},
             controlTo: {x: end.x - to.x * handle, y: end.y - to.y * handle},
-            gradient: reachGradient(river, distance),
+            gradient: Math.max(0, (waterLevel(loc) - waterLevel(flowTo)) / distance),
             marsh: (marshFrom + marshTo) / 2, marshFrom, marshTo,
         };
     });

@@ -1,9 +1,8 @@
 import * as PIXI from 'pixi.js';
 import { Square } from '../../components/square';
 import { SPRITE_SIZE } from '../../constant/constant';
-import { Biome, getBiome } from '../../sim/util/biome';
 import { Point } from '../camera';
-import { Reach, reachGradient, RiverLine, sampleReach } from './riverGeometry';
+import { Reach, RiverLine, sampleReach } from './riverGeometry';
 import { colorCode, lakeColor, WATER_BANK } from './waterPalette';
 import { smooth } from './surfaceSampling';
 
@@ -25,33 +24,17 @@ function whitewater(gradient: number): number {
 }
 
 export function drawOverviewRivers(graphics: PIXI.Graphics, rivers: RiverLine[]): void {
-    for (let river of rivers) {
-        let strength = shoreStrength(river.volume);
-        if (strength > 0) drawOverviewReach(graphics, river, strength);
+    for (let {loc, flowTo, width} of rivers) {
+        let x = (loc.i + 0.5) * SPRITE_SIZE, y = (loc.j + 0.5) * SPRITE_SIZE;
+        let dx = (flowTo.i - loc.i) * SPRITE_SIZE, dy = (flowTo.j - loc.j) * SPRITE_SIZE;
+        // End just inside the water tile, including diagonal corner entries.
+        let overlap = loc.submerged || flowTo.submerged ? 0.5 / Math.hypot(dx, dy) : 0;
+        let start = loc.submerged ? 0.5 - overlap : 0;
+        let end = flowTo.submerged ? 0.5 + overlap : 1;
+        graphics.lineStyle(width, MIDDLE_WATER);
+        graphics.moveTo(x + dx * start, y + dy * start);
+        graphics.lineTo(x + dx * end, y + dy * end);
     }
-    for (let river of rivers) drawOverviewReach(graphics, river, 0);
-}
-
-function drawOverviewReach(graphics: PIXI.Graphics, river: RiverLine, shore: number): void {
-    let {loc, flowTo, width} = river;
-    let x = (loc.i + 0.5) * SPRITE_SIZE, y = (loc.j + 0.5) * SPRITE_SIZE;
-    let dx = (flowTo.i - loc.i) * SPRITE_SIZE, dy = (flowTo.j - loc.j) * SPRITE_SIZE;
-    let length = Math.hypot(dx, dy);
-    let start = loc.submerged ? 0.5 - 0.5 / length : 0;
-    let end = flowTo.submerged ? 0.5 + 0.5 / length : 1;
-    if (shore) {
-        let fromDry = !loc.submerged && getBiome(loc) !== Biome.Marsh;
-        let toDry = !flowTo.submerged && getBiome(flowTo) !== Biome.Marsh;
-        if (!fromDry && !toDry) return;
-        start = fromDry ? 0 : 0.55;
-        end = toDry ? 1 : 0.45;
-        graphics.lineStyle(width + 0.49 * shore, RIVER_SHORE, 0.82 * shore);
-    } else {
-        let foam = whitewater(reachGradient(river, length / SPRITE_SIZE));
-        graphics.lineStyle(width, blendColor(MIDDLE_WATER, FOAM_COLOR, foam * 0.88));
-    }
-    graphics.moveTo(x + dx * start, y + dy * start);
-    graphics.lineTo(x + dx * end, y + dy * end);
 }
 
 export function drawRiverReaches(graphics: PIXI.Graphics, reaches: Reach[], detailed: boolean, pass: RiverPass): void {
@@ -68,12 +51,12 @@ export function drawRiverReaches(graphics: PIXI.Graphics, reaches: Reach[], deta
             break;
         case 'water':
             drawRiverStroke(graphics, reaches, reach => ({
-                color: detailed ? RIVER_WATER : blendColor(MIDDLE_WATER, FOAM_COLOR, whitewater(reach.gradient) * 0.56),
+                color: detailed ? RIVER_WATER : MIDDLE_WATER,
                 width: reach.river.width, opacity: 1 - reach.marsh * (detailed ? 0.22 : 0.12),
             }), detailed);
             break;
         case 'riffles':
-            for (let reach of reaches) drawRiffles(graphics, reach, detailed);
+            if (detailed) for (let reach of reaches) drawRiffles(graphics, reach);
             break;
     }
 }
@@ -170,7 +153,6 @@ function drawMouth(graphics: PIXI.Graphics, reach: Reach, stroke: Stroke): void 
 }
 
 function blendColor(from: number, to: number, fraction: number): number {
-    if (fraction === 0) return from;
     let blend = (shift: number) => {
         let a = (from >> shift) & 255;
         return Math.round(a + (((to >> shift) & 255) - a) * fraction) << shift;
@@ -178,14 +160,13 @@ function blendColor(from: number, to: number, fraction: number): number {
     return blend(16) | blend(8) | blend(0);
 }
 
-function drawRiffles(graphics: PIXI.Graphics, reach: Reach, detailed: boolean): void {
+function drawRiffles(graphics: PIXI.Graphics, reach: Reach): void {
     let force = whitewater(reach.gradient);
     if (force < 0.08) return;
     let width = reach.river.width;
-    if (!detailed && width < 0.54) return; // The middle stroke color carries the effect on smaller streams.
     let first = reach.river.loc.submerged ? 0.57 : 0.08;
     let last = reach.river.flowTo.submerged ? 0.43 : 0.92;
-    let count = Math.max(1, Math.round((detailed ? 4 + 4 * force : 2 + 2 * force) * (last - first)));
+    let count = Math.max(2, Math.round((4 + 4 * force) * (last - first)));
     drawCurve(graphics, reach, {
         width: width * (0.39 + force * 0.26),
         color: 0xb0dddd,
@@ -208,7 +189,7 @@ function drawRiffles(graphics: PIXI.Graphics, reach: Reach, detailed: boolean): 
         graphics.moveTo(point.x - dy * spread * side, point.y + dx * spread * side);
         graphics.quadraticCurveTo(point.x + dx * curl - dy * spread * side * 0.28,
             point.y + dy * curl + dx * spread * side * 0.28, point.x + dy * spread * 0.62, point.y - dx * spread * 0.62);
-        if (!detailed || force < 0.45 || width < 0.48) continue;
+        if (force < 0.45 || width < 0.48) continue;
         graphics.lineStyle(thickness * 0.62, 0xcfe9e3, force * 0.68);
         graphics.moveTo(point.x + dy * spread * side * 0.56, point.y - dx * spread * side * 0.56);
         graphics.lineTo(point.x + dx * curl * 1.24 + dy * spread * side * 0.71,
