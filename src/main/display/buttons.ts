@@ -5,7 +5,21 @@ import { GodModeAction } from '../sim/util/godMode';
 
 export function registerButtons(): void {
     let buttons = PAGE.buttons;
-    buttons.loadButton.addEventListener('click', () => controller.reloadMap());
+    let queuedTurns = 0;
+    let decadeTimer: number | null = null;
+
+    function advanceDecade(): void {
+        queuedTurns--;
+        controller.runTurn();
+        decadeTimer = queuedTurns > 0 ? window.setTimeout(advanceDecade, 200) : null;
+    }
+
+    buttons.loadButton.addEventListener('click', () => {
+        if (decadeTimer !== null) window.clearTimeout(decadeTimer);
+        decadeTimer = null;
+        queuedTurns = 0;
+        controller.reloadMap();
+    });
     buttons.mapLayer.addEventListener('change', () => controller.changeBaseDisplayState(buttons.mapLayer.value as DisplayState));
     buttons.mapOverlay.addEventListener('change', () => controller.changeAlphaDisplayState(buttons.mapOverlay.value as AlphaDisplayState));
     buttons.zoomIn.addEventListener('click', () => controller.mapContainer.zoom(1.5));
@@ -13,21 +27,8 @@ export function registerButtons(): void {
     buttons.zoomFit.addEventListener('click', () => controller.mapContainer.fit());
     buttons.runButton.addEventListener('click', () => controller.runTurn());
     buttons.decadeButton.addEventListener('click', () => {
-        buttons.decadeButton.disabled = true;
-        buttons.runButton.disabled = true;
-        let map = controller.simAdapter.sim;
-        let turns = 0;
-        function step(): void {
-            if (turns === 10 || controller.simAdapter.sim !== map) {
-                buttons.decadeButton.disabled = false;
-                buttons.runButton.disabled = false;
-                return;
-            }
-            controller.runTurn();
-            turns++;
-            window.setTimeout(step, 200);
-        }
-        step();
+        queuedTurns += 10;
+        if (decadeTimer === null) advanceDecade();
     });
     let selectGodMode = (action: GodModeAction): void => {
         let selected = controller.changeGodModeAction(action);
