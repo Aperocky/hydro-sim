@@ -188,13 +188,24 @@ test('a reach meets the lake surface and extends into the same lake square', () 
 });
 
 test('small streams fade into view as their projected width grows', () => {
-    let creek = channelWidth(3_000_000);
+    let creek = channelWidth(10_000_000);
     let mainRiver = channelWidth(500_000_000);
-    expect(streamOpacity(creek * 3)).toBe(0);
-    expect(streamOpacity(creek * 8)).toBeGreaterThan(0);
-    expect(streamOpacity(creek * 8)).toBeLessThan(1);
-    expect(streamOpacity(creek * 19)).toBe(1);
+    expect(streamOpacity(creek * 2.5)).toBe(0);
+    expect(streamOpacity(creek * 4)).toBeGreaterThan(0);
+    expect(streamOpacity(creek * 4)).toBeLessThan(1);
+    expect(streamOpacity(creek * 10)).toBe(1);
     expect(streamOpacity(mainRiver * 3)).toBe(1);
+});
+
+test('zoom detail stops at the 10M floor even on a continuation', () => {
+    let sim = shorelineScene();
+    sim.map[0][0].flow.outFlows = [{direction: 4, volume: 10_000_000}];
+    sim.map[0][1].flow.outFlows = [{direction: 4, volume: 9_999_999}];
+    let manager = new RiverManager();
+    manager.getRivers(sim);
+    let terrain = manager.getTerrain();
+    expect(terrain.canPlaceProp(0.5, 1, 0.25)).toBe(false);
+    expect(terrain.canPlaceProp(0.5, 2, 0.25)).toBe(true);
 });
 
 test('river terrain leaves room for a curved channel without clearing the whole tile', () => {

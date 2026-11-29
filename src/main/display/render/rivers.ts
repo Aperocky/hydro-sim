@@ -14,7 +14,7 @@ const VOLUME_START = 30000000;
 const VOLUME_ONE_PIXEL = 100000000;
 const VOLUME_MAX_WIDTH = 5000000000;
 const WIDTH_EXPONENT = Math.log(SPRITE_SIZE) / Math.log(VOLUME_MAX_WIDTH / VOLUME_ONE_PIXEL);
-const DETAIL_MIN_FLOW = 200_000;
+const DETAIL_MIN_FLOW = 10_000_000;
 const CHUNK_SIZE = 16;
 const WIDTH_STEP = 1.24;
 
@@ -54,10 +54,10 @@ export class RiverManager {
 
     getRivers(sim: Sim) {
         this.sim = sim;
-        this.currentRivers = this.collectRivers(sim, VOLUME_START, volume => Math.max(0.4, getLineWidth(volume)));
+        this.currentRivers = this.collectRivers(sim, VOLUME_START, volume => Math.max(0.4, getLineWidth(volume)), true);
     }
 
-    private collectRivers(sim: Sim, minimum: number, widthOf: (volume: number) => number): RiverLine[] {
+    private collectRivers(sim: Sim, minimum: number, widthOf: (volume: number) => number, keepContinuations = false): RiverLine[] {
         let rivers: RiverLine[] = [];
         let drawn = new Set<number>();
         let followed = new Set<number>();
@@ -72,7 +72,7 @@ export class RiverManager {
             if (square.submerged && flowTo.submerged) return;
             drawn.add(key);
             rivers.push({loc: square, flowTo, width: widthOf(outflow.volume)});
-            if (!flowTo.submerged) continuation.push(flowTo);
+            if (keepContinuations && !flowTo.submerged) continuation.push(flowTo);
         };
         for (let row of sim.map) {
             for (let square of row) {
@@ -81,8 +81,7 @@ export class RiverManager {
                 }
             }
         }
-        // Keep the downstream end of a visible channel connected even if aquifer
-        // losses or a fork reduce its flow below the normal drawing threshold.
+        // The overview can follow the downstream end of a river past its entry threshold.
         for (let index = 0; index < continuation.length; index++) {
             let square = continuation[index];
             let key = square.i * sim.size + square.j;
