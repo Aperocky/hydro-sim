@@ -10,6 +10,7 @@ jest.mock('pixi.js', () => ({
 }));
 
 import { RiverManager } from '../main/display/render/rivers';
+import { curveReaches, sampleReach } from '../main/display/render/riverGeometry';
 import { SquareUtil } from '../main/components/square';
 
 test('renderer uses each branch volume and clears vanished rivers', () => {
@@ -153,4 +154,33 @@ test('each doubling of flow gives the same proportional increase in width', () =
     for (let index = 2; index < widths.length; index++) {
         expect(widths[index] / widths[index - 1]).toBeCloseTo(widths[1] / widths[0], 12);
     }
+});
+
+test('the visual river reach shares a tangent through a turn and measures diagonal fall per kilometer', () => {
+    let sim = shorelineScene();
+    let start = sim.map[0][0], bend = sim.map[1][0], end = sim.map[2][1];
+    start.altitude = 100;
+    bend.altitude = 80;
+    end.altitude = 30;
+    let [before, after] = curveReaches([
+        {loc: start, flowTo: bend, width: 1},
+        {loc: bend, flowTo: end, width: 1},
+    ]);
+    let incoming = sampleReach(before, 1), outgoing = sampleReach(after, 0);
+    expect(incoming.point).toEqual(outgoing.point);
+    expect(incoming.velocity.y / incoming.velocity.x).toBeCloseTo(outgoing.velocity.y / outgoing.velocity.x);
+    expect(before.gradient).toBe(20);
+    expect(after.gradient).toBeCloseTo(50 / Math.SQRT2);
+});
+
+test('a reach meets the lake surface and extends into the same lake square', () => {
+    let sim = shorelineScene();
+    let dry = sim.map[0][0], lake = sim.map[1][1];
+    dry.altitude = 100;
+    Object.assign(lake, {altitude: 30, depth: 46, submerged: true});
+    let [reach] = curveReaches([{loc: dry, flowTo: lake, width: 1}]);
+    expect(reach.end.x).toBeGreaterThan(4);
+    expect(reach.end.x).toBeLessThan(6);
+    expect(reach.end.y).toBeCloseTo(reach.end.x);
+    expect(reach.gradient).toBeCloseTo(24 / Math.SQRT2);
 });

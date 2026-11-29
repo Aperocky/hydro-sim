@@ -4,6 +4,8 @@ import { SPRITE_SIZE } from '../../constant/constant';
 import { Biome, getBiome } from '../../sim/util/biome';
 import { drawMiddleTerrain, MIDDLE_TILE_SIZE } from './middleTerrain';
 import { CARDINAL_EDGES, downhillFaces, reliefLight, slopeVector } from './terrainRelief';
+import { forEachCrown, isCanopy, terrainRandom } from './canopy';
+import { Color, DEEP_WATER, SHALLOW_WATER, WATER_BANK, waterDepthShade } from './waterPalette';
 
 const CHUNK_SIZE = 16;
 const GROUND_RESOLUTION = 12;
@@ -11,7 +13,6 @@ const ART_TILE_SIZE = 48;
 const ATLAS_COLUMNS = 3;
 
 type Bounds = {left: number; top: number; right: number; bottom: number};
-type Color = [number, number, number];
 type Sample = {ground: Color; tint: Color; light: number; depth: number; wet: number};
 type Prop = {sprite: number; density: number; size: number};
 export type TerrainTint = 'terrain' | 'continuous' | {colors: ImageData; edges: Uint8Array};
@@ -30,8 +31,6 @@ const GROUND: Record<Biome, Color> = {
 
 const PROPS: Partial<Record<Biome, Prop>> = {
     [Biome.Woodland]: {sprite: 0, density: 1.4, size: 0.54},
-    [Biome.Forest]: {sprite: 1, density: 6.5, size: 0.73},
-    [Biome.Rainforest]: {sprite: 2, density: 7.5, size: 0.78},
     [Biome.Grassland]: {sprite: 3, density: 0.22, size: 0.28},
     [Biome.Marsh]: {sprite: 4, density: 2.6, size: 0.53},
     [Biome.Cliff]: {sprite: 6, density: 1, size: 0.86},
@@ -44,12 +43,6 @@ function canvas(width: number, height: number): HTMLCanvasElement {
     surface.width = width;
     surface.height = height;
     return surface;
-}
-
-function randomAt(x: number, y: number): number {
-    let hash = Math.imul(x, 1597334677) ^ Math.imul(y, 3812015801);
-    hash = Math.imul(hash ^ (hash >>> 16), 0x45d9f3b);
-    return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
 }
 
 function mix(a: number, b: number, t: number): number {
@@ -189,20 +182,21 @@ export class TerrainDetails {
                 let ab = (1 - u) * (1 - v), bb = u * (1 - v), cb = (1 - u) * v, db = u * v;
                 let wet = a.wet * ab + b.wet * bb + c.wet * cb + d.wet * db;
                 let wx = startI * GROUND_RESOLUTION + x;
-                let grain = randomAt(wx, wy) - 0.5;
+                let grain = terrainRandom(wx, wy) - 0.5;
                 let patch = Math.sin(wx * 0.16 + Math.sin(wy * 0.19)) * Math.cos(wy * 0.13 - wx * 0.06);
                 let coast = wet + patch * 0.055;
                 let water = smooth((coast - 0.43) / 0.14);
                 let bank = smooth(1 - Math.abs(coast - 0.36) / 0.19) * 0.27;
                 let depth = water > 0 ? (a.depth * ab + b.depth * bb + c.depth * cb + d.depth * db) / wet : 0;
-                let deep = smooth(coast) * (0.25 + 0.75 * Math.min(1, Math.log1p(depth) / 4));
+                let deep = smooth(coast) * waterDepthShade(depth);
                 let ripple = water > 0 ? Math.sin(wy * 1.07 + Math.sin(wx * 0.21)) * 2 : 0;
+                let shallows = smooth(1 - Math.abs(coast - 0.66) / 0.16) * 0.32;
                 let light = a.light * ab + b.light * bb + c.light * cb + d.light * db;
                 let offset = (y * surface.width + x) * 4;
                 for (let channel = 0; channel < 3; channel++) {
                     let ground = a.ground[channel] * ab + b.ground[channel] * bb + c.ground[channel] * cb + d.ground[channel] * db;
-                    let lake = mix(SHALLOW[channel], DEEP[channel], deep);
-                    let land = mix(ground, BANK[channel], bank);
+                    let lake = mix(mix(SHALLOW_WATER[channel], DEEP_WATER[channel], deep), SHALLOW_WATER[channel], shallows);
+                    let land = mix(ground, WATER_BANK[channel], bank);
                     let surfaceColor = mix(land + grain * 13 + patch * 10, lake + ripple + grain * 5, water);
                     if (tinted) {
                         let tint = a.tint[channel] * ab + b.tint[channel] * bb + c.tint[channel] * cb + d.tint[channel] * db;
@@ -225,6 +219,7 @@ export class TerrainDetails {
         for (let j = Math.max(0, startJ - 1); j < Math.min(map.length, startJ + height + 1); j++) {
             for (let i = Math.max(0, startI - 1); i < Math.min(map.length, startI + width + 1); i++) {
                 let square = map[i][j], biome = getBiome(square);
+                if (isCanopy(biome)) continue;
                 let prop = PROPS[biome];
                 if (!prop) continue;
                 let slope = slopeVector(map, square);
@@ -233,9 +228,9 @@ export class TerrainDetails {
                     let faces = downhillFaces(map, square);
                     for (let [index, edge] of CARDINAL_EDGES.entries()) {
                         if (!faces[index]) continue;
-                        let variation = randomAt(i * 4 + index, j);
+                        let variation = terrainRandom(i * 4 + index, j);
                         if (variation < 0.13) continue;
-                        let alongEdge = (randomAt(i, j * 4 + index + 1) - 0.5) * 0.44;
+                        let alongEdge = (terrainRandom(i, j * 4 + index + 1) - 0.5) * 0.44;
                         this.drawSprite(context, cell, prop.sprite,
                             i - startI + 0.5 + edge.di * 0.32 + edge.dj * alongEdge,
                             j - startJ + 0.5 + edge.dj * 0.32 + edge.di * alongEdge,
@@ -247,17 +242,20 @@ export class TerrainDetails {
                 let patch = Math.sin(i * 0.63 + Math.sin(j * 0.64)) * Math.cos(j * 0.57 - i * 0.24);
                 let wooded = prop.sprite <= 2;
                 let density = wooded && incline > 25 ? prop.density * (1 - Math.min(0.5, (incline - 25) / 110)) : prop.density;
-                let count = Math.floor(density * (1 + patch * 0.31) + randomAt(i, j));
+                let count = Math.floor(density * (1 + patch * 0.31) + terrainRandom(i, j));
                 for (let n = 0; n < count; n++) {
-                    let variation = randomAt(i * 13 + n, j * 17 + 6);
-                    let x = i - startI + 0.14 + randomAt(i * 13 + n, j * 17 + 1) * 0.72;
-                    let y = j - startJ + 0.14 + randomAt(i * 13 + n, j * 17 + 2) * 0.72;
+                    let variation = terrainRandom(i * 13 + n, j * 17 + 6);
+                    let x = i - startI + 0.14 + terrainRandom(i * 13 + n, j * 17 + 1) * 0.72;
+                    let y = j - startJ + 0.14 + terrainRandom(i * 13 + n, j * 17 + 2) * 0.72;
                     let size = prop.size * mix(0.78, 1.28, variation);
                     let index = prop.sprite === 7 && variation < 0.22 ? 5 : prop.sprite;
                     this.drawSprite(context, cell, index, x, y, size, (variation - 0.5) * 0.6);
                 }
             }
         }
+        forEachCrown(map, startI, startJ, width, height, crown => {
+            this.drawSprite(context, cell, crown.sprite, crown.x - startI, crown.y - startJ, crown.size, crown.angle);
+        });
     }
 
     private drawBasinEdges(context: CanvasRenderingContext2D, edges: Uint8Array, size: number,
@@ -283,7 +281,3 @@ export class TerrainDetails {
         context.restore();
     }
 }
-
-const SHALLOW: Color = [100, 151, 135];
-const DEEP: Color = [33, 89, 112];
-const BANK: Color = [160, 157, 105];

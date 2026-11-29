@@ -211,7 +211,7 @@ export class MapContainer {
                 };
                 this.middleTerrain.update(this.simMap, this.terrainPixels, bounds, middleOpacity, this.terrainTint);
                 this.details.update(this.simMap, this.terrainPixels, bounds, detailOpacity, this.terrainTint);
-                this.riverManager.setDetailed(detailOpacity >= 0.5, this.riverLayer);
+                this.riverManager.setView(detailOpacity >= 0.5 ? 'close' : middleOpacity >= 0.5 ? 'middle' : 'overview', this.riverLayer);
                 this.drawSelection();
                 if (this.inspectorDirty) {
                     this.inspectorDirty = false;

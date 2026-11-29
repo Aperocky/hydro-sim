@@ -3,6 +3,8 @@ import { Sim } from '../../sim/sim';
 import { RiverOutflow } from '../../components/flow';
 import { Square, SquareUtil } from '../../components/square';
 import * as constants from '../../constant/constant';
+import { curveReaches, Reach, RiverLine } from './riverGeometry';
+import { drawRiverReaches } from './riverStyle';
 
 
 const SPRITE_SIZE = constants.SPRITE_SIZE;
@@ -12,11 +14,7 @@ const VOLUME_MAX_WIDTH = 5000000000;
 const WIDTH_EXPONENT = Math.log(SPRITE_SIZE) / Math.log(VOLUME_MAX_WIDTH / VOLUME_ONE_PIXEL);
 
 
-type RiverLine = {
-    loc: Square;
-    flowTo: Square;
-    width: number;
-}
+type RiverView = 'overview' | 'middle' | 'close';
 
 
 function getLineWidth(volume: number): number {
@@ -30,8 +28,8 @@ export class RiverManager {
 
     graphics: PIXI.Graphics;
     currentRivers: RiverLine[];
-    private detailGraphics: PIXI.Graphics | null = null;
-    private detailDirty = true;
+    private terrainGraphics = new Map<RiverView, PIXI.Graphics>();
+    private reaches: Reach[] | null = null;
 
     constructor() {
         this.graphics = new PIXI.Graphics();
@@ -41,6 +39,8 @@ export class RiverManager {
     clear() {
         this.graphics.clear();
         this.currentRivers = [];
+        this.reaches = null;
+        this.terrainGraphics.forEach(graphics => graphics.clear());
     }
 
     getRivers(sim: Sim) {
@@ -104,63 +104,38 @@ export class RiverManager {
 
     draw(mapContainer: PIXI.Container) {
         this.graphics.clear();
-        this.detailDirty = true;
-        this.drawLines(this.graphics, false, 0x10a5f5);
+        this.reaches = null;
+        for (let graphics of this.terrainGraphics.values()) {
+            mapContainer.removeChild(graphics);
+            graphics.destroy();
+        }
+        this.terrainGraphics.clear();
+
+        for (let {loc, flowTo, width} of this.currentRivers) {
+            let x = (loc.i + 0.5) * SPRITE_SIZE;
+            let y = (loc.j + 0.5) * SPRITE_SIZE;
+            let dx = (flowTo.i - loc.i) * SPRITE_SIZE;
+            let dy = (flowTo.j - loc.j) * SPRITE_SIZE;
+            // End just inside the water tile, including diagonal corner entries.
+            let overlap = loc.submerged || flowTo.submerged ? 0.5 / Math.sqrt(dx * dx + dy * dy) : 0;
+            let start = loc.submerged ? 0.5 - overlap : 0;
+            let end = flowTo.submerged ? 0.5 + overlap : 1;
+            this.graphics.lineStyle(width, 0x10a5f5);
+            this.graphics.moveTo(x + dx * start, y + dy * start);
+            this.graphics.lineTo(x + dx * end, y + dy * end);
+        }
         if (this.graphics.parent !== mapContainer) mapContainer.addChild(this.graphics);
     }
 
-    setDetailed(detailed: boolean, mapContainer: PIXI.Container): void {
-        this.graphics.visible = !detailed;
-        if (detailed && !this.detailGraphics) {
-            this.detailGraphics = new PIXI.Graphics();
-            mapContainer.addChild(this.detailGraphics);
-        }
-        if (!this.detailGraphics) return;
-        this.detailGraphics.visible = detailed;
-        if (!detailed || !this.detailDirty) return;
-        this.detailDirty = false;
-        this.detailGraphics.clear();
-        this.drawLines(this.detailGraphics, true, 0x314d3f, 0.30);
-        this.drawLines(this.detailGraphics, true, 0x508a97);
-    }
+    setView(view: RiverView, mapContainer: PIXI.Container): void {
+        this.graphics.visible = view === 'overview';
+        this.terrainGraphics.forEach((graphics, level) => graphics.visible = level === view);
+        if (view === 'overview' || this.terrainGraphics.has(view)) return;
 
-    private drawLines(graphics: PIXI.Graphics, detailed: boolean, color: number, bankWidth = 0): void {
-        let caps = new Map<string, {x: number; y: number; radius: number}>();
-        let cap = (x: number, y: number, radius: number) => {
-            let key = x + ',' + y;
-            if (!caps.has(key) || caps.get(key).radius < radius) caps.set(key, {x, y, radius});
-        };
-        this.currentRivers.forEach((river) => {
-            let x = river.loc.i * SPRITE_SIZE + SPRITE_SIZE/2;
-            let y = river.loc.j * SPRITE_SIZE + SPRITE_SIZE/2;
-            let dx = (river.flowTo.i - river.loc.i) * SPRITE_SIZE;
-            let dy = (river.flowTo.j - river.loc.j) * SPRITE_SIZE;
-            // End just inside the water tile, including diagonal corner entries.
-            let overlap = river.loc.submerged || river.flowTo.submerged
-                ? (detailed ? 1.05 : 0.5) / Math.sqrt(dx * dx + dy * dy) : 0;
-            let start = river.loc.submerged ? 0.5 - overlap : 0;
-            let end = river.flowTo.submerged ? 0.5 + overlap : 1;
-            let width = detailed ? Math.min(1.75, river.width * 0.57) + bankWidth : river.width;
-            let startX = x + dx * start, startY = y + dy * start;
-            let endX = x + dx * end, endY = y + dy * end;
-            if (detailed) {
-                let turn = (Math.imul(river.loc.i, 31) + river.loc.j + river.flowTo.j) % 2 ? 0.08 : -0.08;
-                graphics.lineStyle(width, color);
-                graphics.moveTo(startX, startY);
-                graphics.quadraticCurveTo((startX + endX) / 2 - dy * turn, (startY + endY) / 2 + dx * turn, endX, endY);
-                cap(startX, startY, width / 2);
-                cap(endX, endY, width / 2);
-            } else {
-                graphics.lineStyle(width, color);
-                graphics.moveTo(startX, startY);
-                graphics.lineTo(endX, endY);
-            }
-        });
-        if (caps.size) {
-            graphics.lineStyle(0);
-            graphics.beginFill(color);
-            for (let {x, y, radius} of caps.values()) graphics.drawCircle(x, y, radius);
-            graphics.endFill();
-        }
+        let graphics = new PIXI.Graphics();
+        if (!this.reaches) this.reaches = curveReaches(this.currentRivers);
+        drawRiverReaches(graphics, this.reaches, view === 'close');
+        this.terrainGraphics.set(view, graphics);
+        mapContainer.addChild(graphics);
     }
 }
