@@ -4,6 +4,7 @@ export default {
     mapSpace: element('mapspace'),
     console: element('console'),
     year: element('sim_year'),
+    tools: element<HTMLDetailsElement>('tools_menu'),
     inspector: element<HTMLDetailsElement>('inspector'),
     inspectorMode: element('inspector_mode'),
     clearSelection: element<HTMLButtonElement>('clear_selection'),
@@ -11,6 +12,7 @@ export default {
     hint: element('map_hint'),
     buttons: {
         loadButton: element('reload'),
+        retractTools: element<HTMLButtonElement>('retract_tools'),
         runButton: element<HTMLButtonElement>('run'),
         decadeButton: element<HTMLButtonElement>('decade'),
         mapLayer: element<HTMLSelectElement>('map_layer'),

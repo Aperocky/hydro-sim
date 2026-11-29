@@ -30,7 +30,13 @@
             position: fixed; z-index: 1; background: #192720f5;
             border: 1px solid #42564a; border-radius: 10px; box-shadow: 0 6px 20px #08110e80;
         }
-        #controlPanel { top: 14px; left: 14px; width: max-content; max-width: calc(100% - 28px); }
+        .top-controls {
+            position: fixed; z-index: 2; inset: 14px 14px auto;
+            display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+            pointer-events: none;
+        }
+        #controlPanel, #inspector { position: static; z-index: auto; pointer-events: auto; }
+        #controlPanel { width: max-content; min-width: 0; }
         .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 10px; }
         #reload { margin-left: auto; }
         h1 { font-size: 19px; margin: 0 3px 0 0; letter-spacing: -.03em; }
@@ -40,7 +46,6 @@
         .label { color: #aebfb1; font-size: 12px; }
         .layer { display: flex; gap: 5px; align-items: center; }
         .toolbar select { max-width: 138px; }
-        .tools { position: relative; }
         summary { cursor: pointer; }
         .tools summary { display: flex; align-items: center; min-height: 36px; padding: 6px; border-radius: 6px; }
         .tools summary:hover { background: #374b3e; }
@@ -50,22 +55,33 @@
         }
         .tools[open] summary::after, #inspector[open] > summary::after { rotate: 180deg; translate: 0 -2px; }
         .tool-menu {
-            position: absolute; top: calc(100% + 14px); right: -10px; width: 260px;
-            max-height: calc(100dvh - 150px); overflow: auto; padding: 12px;
+            position: absolute; z-index: 1; top: calc(100% + 6px); left: 0; width: min(260px, 100%);
+            max-height: calc(100dvh - 180px); overflow: auto; padding: 12px;
             background: #192720; border: 1px solid #42564a; border-radius: 9px; box-shadow: 0 6px 20px #08110e80;
         }
         .tool-menu section + section { margin-top: 11px; padding-top: 10px; border-top: 1px solid #42564a; }
         .tool-menu h2 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+        .tool-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .tool-heading h2 { margin: 0; }
+        #retract_tools { min-height: 29px; padding: 4px 8px; font-size: 12px; }
         .tool-buttons { display: flex; gap: 5px; flex-wrap: wrap; }
         .brush-control { display: grid; grid-template-columns: 52px minmax(0, 1fr) 28px; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
         .brush-control input { width: 100%; accent-color: #b8d594; }
         .brush-control output { text-align: right; font-variant-numeric: tabular-nums; }
         .menu-source { font-size: 12px; }
-        #inspector { top: 76px; right: 14px; width: min(312px, calc(100% - 28px)); }
-        #inspector > summary { display: flex; align-items: center; padding: 10px 12px; font-size: 13px; font-weight: 650; }
+        #inspector { flex-shrink: 0; }
+        #inspector > summary {
+            display: flex; min-height: 54px; align-items: center; padding: 10px 12px;
+            font-size: 13px; font-weight: 650;
+        }
         #inspector > summary::after { margin-left: auto; }
-        #inspector_mode { margin-left: 8px; color: #b0c3b2; font-weight: 400; }
-        .inspector-content { border-top: 1px solid #3b4b40; padding: 8px; max-height: min(60vh, calc(100dvh - 155px)); overflow: auto; }
+        #inspector_mode { min-width: 70px; margin-left: 8px; color: #b0c3b2; font-weight: 400; }
+        .inspector-content {
+            position: absolute; top: calc(100% + 6px); right: 0; width: min(312px, 100%);
+            border: 1px solid #42564a; border-radius: 9px; padding: 8px;
+            background: #192720; box-shadow: 0 6px 20px #08110e80;
+            max-height: min(60vh, calc(100dvh - 180px)); overflow: auto;
+        }
         #clear_selection { float: right; min-height: 25px; font-size: 11px; padding: 2px 6px; }
         .info-title { color: #b6c5b8; font-size: 12px; margin: 3px 3px 8px; font-weight: 500; }
         .info-section { clear: both; border-top: 1px solid #3b4b40; padding: 7px 3px; }
@@ -78,16 +94,11 @@
         .map-nav button { min-width: 37px; }
         #zoom_level { width: 55px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
         #map_hint { left: 14px; bottom: 14px; pointer-events: none; padding: 8px 10px; font-size: 12px; color: #cfddd0; }
-        @media (min-width: 761px) and (max-width: 850px) {
-            #inspector { top: 120px; }
-        }
-        @media (max-width: 850px) {
-            .tools { position: static; }
-            .tool-menu { top: calc(100% + 6px); right: 0; max-width: 100%; }
-        }
         @media (max-width: 760px) {
-            #controlPanel { top: 8px; left: 8px; max-width: calc(100% - 16px); }
-            #inspector { top: auto; right: auto; bottom: 8px; left: 8px; width: min(285px, calc(100% - 180px)); }
+            .top-controls { inset: 8px 8px auto; flex-direction: column; gap: 6px; }
+            #controlPanel { max-width: 100%; }
+            #inspector { align-self: flex-end; }
+            #inspector > summary { min-height: 34px; padding-block: 6px; }
             #inspector_mode { display: none; }
             .inspector-content { max-height: 38vh; }
             .map-nav { right: 8px; bottom: 8px; }
@@ -103,73 +114,78 @@
 </head>
 <body>
     <main id="mapspace" aria-label="Watershed map"></main>
-    <header class="floating" id="controlPanel">
-        <div class="toolbar">
-            <h1>HydroSim</h1>
-            <output id="sim_year" aria-live="polite">Year 0</output>
-            <button class="primary" id="run" type="button">Next year</button>
-            <button id="decade" type="button">Decade</button>
-            <label class="layer label">Map
-                <select id="map_layer">
-                    <option value="base">Terrain</option>
-                    <option value="altitude">Altitude</option>
-                    <option value="flora">Biome</option>
-                    <option value="flatness">Flatness</option>
-                </select>
-            </label>
-            <label class="layer label">Overlay
-                <select id="map_overlay">
-                    <option value="none">None</option>
-                    <option value="precip">Precipitation</option>
-                    <option value="basin">Basins</option>
-                    <option value="aquifer">Aquifer</option>
-                    <option value="flora">Biome tint</option>
-                    <option value="sedimentation">Sediment</option>
-                </select>
-            </label>
-            <details class="tools">
-                <summary>Tools</summary>
-                <div class="tool-menu">
-                    <section>
-                        <h2>God mode</h2>
-                        <div class="tool-buttons">
-                            <button id="god_altitude" type="button" aria-pressed="false">Altitude</button>
-                            <button id="god_precipitation" type="button" aria-pressed="false">Precipitation</button>
-                        </div>
-                        <label class="brush-control">Size
-                            <input type="range" id="god_size" min="5" max="50" value="15">
-                            <output id="god_size_value" for="god_size">15</output>
-                        </label>
-                        <label class="brush-control">Strength
-                            <input type="range" id="god_amplitude" min="-100" max="100" value="10">
-                            <output id="god_amplitude_value" for="god_amplitude">10</output>
-                        </label>
-                    </section>
-                    <section>
-                        <h2>Climate Change</h2>
-                        <div class="tool-buttons">
-                            <button id="wet_spell" type="button">Wet</button>
-                            <button id="dry_spell" type="button">Dry</button>
-                            <button id="shift_spell" type="button">Shift</button>
-                            <button id="earthquake" type="button">Earthquake</button>
-                        </div>
-                    </section>
-                    <section>
-                        <a class="menu-source" href="https://github.com/aperocky/hydro-sim">Source code</a>
-                    </section>
-                </div>
-            </details>
-            <button id="reload" type="button">Regenerate</button>
-        </div>
-    </header>
+    <div class="top-controls">
+        <header class="floating" id="controlPanel">
+            <div class="toolbar">
+                <h1>HydroSim</h1>
+                <output id="sim_year" aria-live="polite">Year 0</output>
+                <button class="primary" id="run" type="button">Next year</button>
+                <button id="decade" type="button">Decade</button>
+                <label class="layer label">Map
+                    <select id="map_layer">
+                        <option value="base">Terrain</option>
+                        <option value="altitude">Altitude</option>
+                        <option value="flora">Biome</option>
+                        <option value="flatness">Flatness</option>
+                    </select>
+                </label>
+                <label class="layer label">Overlay
+                    <select id="map_overlay">
+                        <option value="none">None</option>
+                        <option value="precip">Precipitation</option>
+                        <option value="basin">Basins</option>
+                        <option value="aquifer">Aquifer</option>
+                        <option value="flora">Biome tint</option>
+                        <option value="sedimentation">Sediment</option>
+                    </select>
+                </label>
+                <details class="tools" id="tools_menu">
+                    <summary>Tools</summary>
+                    <div class="tool-menu">
+                        <section>
+                            <div class="tool-heading">
+                                <h2>God mode</h2>
+                                <button id="retract_tools" type="button" aria-label="Retract Tools">Retract</button>
+                            </div>
+                            <div class="tool-buttons">
+                                <button id="god_altitude" type="button" aria-pressed="false">Altitude</button>
+                                <button id="god_precipitation" type="button" aria-pressed="false">Precipitation</button>
+                            </div>
+                            <label class="brush-control">Size
+                                <input type="range" id="god_size" min="5" max="50" value="15">
+                                <output id="god_size_value" for="god_size">15</output>
+                            </label>
+                            <label class="brush-control">Strength
+                                <input type="range" id="god_amplitude" min="-100" max="100" value="10">
+                                <output id="god_amplitude_value" for="god_amplitude">10</output>
+                            </label>
+                        </section>
+                        <section>
+                            <h2>Climate Change</h2>
+                            <div class="tool-buttons">
+                                <button id="wet_spell" type="button">Wet</button>
+                                <button id="dry_spell" type="button">Dry</button>
+                                <button id="shift_spell" type="button">Shift</button>
+                                <button id="earthquake" type="button">Earthquake</button>
+                            </div>
+                        </section>
+                        <section>
+                            <a class="menu-source" href="https://github.com/aperocky/hydro-sim">Source code</a>
+                        </section>
+                    </div>
+                </details>
+                <button id="reload" type="button">Regenerate</button>
+            </div>
+        </header>
 
-    <details id="inspector" class="floating">
-        <summary>Inspector <span id="inspector_mode">Watershed</span></summary>
-        <div class="inspector-content">
-            <button id="clear_selection" type="button" hidden>Unpin</button>
-            <div id="console"></div>
-        </div>
-    </details>
+        <details id="inspector" class="floating">
+            <summary>Inspector <span id="inspector_mode">Watershed</span></summary>
+            <div class="inspector-content">
+                <button id="clear_selection" type="button" hidden>Unpin</button>
+                <div id="console"></div>
+            </div>
+        </details>
+    </div>
 
     <div id="map_hint" class="floating">Drag to pan · Scroll to zoom · Click to pin a tile</div>
     <nav class="map-nav floating" aria-label="Map zoom">

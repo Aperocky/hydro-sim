@@ -20,6 +20,10 @@ export function registerButtons(): void {
         queuedTurns = 0;
         controller.reloadMap();
     });
+    buttons.retractTools.addEventListener('click', () => {
+        PAGE.tools.open = false;
+        PAGE.tools.querySelector('summary')?.focus();
+    });
     buttons.mapLayer.addEventListener('change', () => controller.changeBaseDisplayState(buttons.mapLayer.value as DisplayState));
     buttons.mapOverlay.addEventListener('change', () => controller.changeAlphaDisplayState(buttons.mapOverlay.value as AlphaDisplayState));
     buttons.zoomIn.addEventListener('click', () => controller.mapContainer.zoom(1.5));
