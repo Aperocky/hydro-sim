@@ -10,6 +10,7 @@ import { Color, DEEP_WATER, MARSH_GROUND, MARSH_SHALLOWS, MARSH_WATER, SHALLOW_W
 import { RiverTerrain } from './riverTerrain';
 import { WorldBounds } from './riverGeometry';
 import { lakeCoverage, smooth } from './surfaceSampling';
+import { saltCrustRelief, woodlandAppearance } from './terrainMaterials';
 
 const CHUNK_SIZE = 16;
 const GROUND_RESOLUTION = 12;
@@ -18,17 +19,16 @@ const ATLAS_COLUMNS = 3;
 const CHUNK_BUDGET_MS = 7;
 type ChunkPosition = {i: number; j: number; key: string};
 
-type Sample = {ground: Color; depth: number; wet: number; marsh: number};
+type Sample = {ground: Color; depth: number; wet: number; marsh: number; salt: number};
 type Prop = {sprite: number; density: number; size: number};
 
-const GROUND: Record<Biome, Color> = {
+const GROUND: Record<Exclude<Biome, Biome.Woodland>, Color> = {
     [Biome.Water]: [116, 124, 87],
     [Biome.Marsh]: MARSH_GROUND,
-    [Biome.SaltPan]: [184, 172, 145],
+    [Biome.SaltPan]: [201, 191, 168],
     [Biome.Cliff]: [135, 124, 111],
     [Biome.Desert]: [148, 133, 93],
     [Biome.Grassland]: [122, 133, 76],
-    [Biome.Woodland]: [92, 114, 67],
     [Biome.Forest]: [70, 94, 56],
     [Biome.Rainforest]: [65, 93, 60],
 };
@@ -38,8 +38,9 @@ const PROPS: Partial<Record<Biome, Prop>> = {
     [Biome.Grassland]: {sprite: 3, density: 0.22, size: 0.28},
     [Biome.Cliff]: {sprite: 6, density: 1, size: 0.86},
     [Biome.Desert]: {sprite: 7, density: 0.65, size: 0.42},
-    [Biome.SaltPan]: {sprite: 8, density: 0.85, size: 0.57},
+    [Biome.SaltPan]: {sprite: 8, density: 0.63, size: 0.46},
 };
+const SALT_DAMP: Color = [143, 131, 126];
 
 function canvas(width: number, height: number): HTMLCanvasElement {
     let surface = document.createElement('canvas');
@@ -259,11 +260,14 @@ export class TerrainDetails {
                 let x = Math.max(0, Math.min(map.length - 1, startI + i));
                 let y = Math.max(0, Math.min(map.length - 1, startJ + j));
                 let square = map[x][y], biome = getBiome(square);
-                let light = reliefLight(slopeVector(map, square));
+                let slope = slopeVector(map, square);
+                let light = reliefLight(slope);
                 let shade = square.submerged ? 1 : 1 + light * 0.32;
-                let ground = GROUND[biome].map(channel => channel * shade) as Color;
+                let base = biome === Biome.Woodland
+                    ? woodlandAppearance(square.precipitation, square.altitude, Math.hypot(slope.x, slope.y)).ground : GROUND[biome];
+                let ground = base.map(channel => channel * shade) as Color;
                 column.push({ground, wet: square.submerged ? 1 : 0,
-                    depth: square.submerged ? square.depth : 0, marsh: biome === Biome.Marsh ? 1 : 0});
+                    depth: square.submerged ? square.depth : 0, marsh: Number(biome === Biome.Marsh), salt: Number(biome === Biome.SaltPan)});
             }
             samples.push(column);
         }
@@ -280,9 +284,12 @@ export class TerrainDetails {
                 let wet = a.wet * ab + b.wet * bb + c.wet * cb + d.wet * db;
                 let coverage = lakeCoverage(wet, a.wet, b.wet, c.wet, d.wet, u, v);
                 let marsh = a.marsh * ab + b.marsh * bb + c.marsh * cb + d.marsh * db;
+                let salt = a.salt * ab + b.salt * bb + c.salt * cb + d.salt * db;
                 let wx = startI * GROUND_RESOLUTION + x;
                 let grain = terrainRandom(wx, wy) - 0.5;
                 let patch = Math.sin(wx * 0.16 + Math.sin(wy * 0.19)) * Math.cos(wy * 0.13 - wx * 0.06);
+                let dampSalt = salt > 0 ? salt * smooth((patch - 0.14) / 0.78) * 0.50 : 0;
+                let crust = salt > 0 ? saltCrustRelief(wx, wy) * (salt - dampSalt * 1.3) : 0;
                 let wetlandFringe = Math.min(1, marsh * 2.45) * smooth(wet * 4)
                     * (1 - Math.min(0.82, (coverage - wet) * 3.2));
                 let coast = coverage + patch * mix(0.055, 0.13, wetlandFringe);
@@ -306,7 +313,8 @@ export class TerrainDetails {
                     let land = mix(ground, WATER_BANK[channel], bank);
                     let moss = marsh * Math.max(0, patch);
                     land = mix(land, MARSH_WATER[channel], moss * 0.6);
-                    image.data[offset + channel] = mix(land + grain * 13 + patch * 10, lake + ripple + grain * 5, water);
+                    land = mix(land, SALT_DAMP[channel], dampSalt);
+                    image.data[offset + channel] = mix(land + crust + grain * 13 + patch * 10, lake + ripple + grain * 5, water);
                 }
                 image.data[offset + 3] = 255;
             }
@@ -351,8 +359,14 @@ export class TerrainDetails {
                     if (faces.some(drop => drop > 0)) continue;
                 }
                 let patch = Math.sin(i * 0.63 + Math.sin(j * 0.64)) * Math.cos(j * 0.57 - i * 0.24);
-                let wooded = prop.sprite <= 2;
-                let density = wooded && incline > 25 ? prop.density * (1 - Math.min(0.5, (incline - 25) / 110)) : prop.density;
+                let woodland = biome === Biome.Woodland ? woodlandAppearance(square.precipitation, square.altitude, incline) : null;
+                let density = woodland?.density ?? prop.density;
+                let rockSeed = woodland ? terrainRandom(i + 37, j + 19) : 1;
+                if (woodland && rockSeed < woodland.exposed * 0.58) {
+                    let x = i - startI + 0.5 - slope.x / incline * 0.24;
+                    let y = j - startJ + 0.5 - slope.y / incline * 0.24;
+                    draw(5, x, y, 0.26 + woodland.exposed * 0.12, (rockSeed - 0.5) * 0.9);
+                }
                 let count = Math.floor(density * (1 + patch * 0.31) + terrainRandom(i, j));
                 for (let n = 0; n < count; n++) {
                     let variation = terrainRandom(i * 13 + n, j * 17 + 6);
