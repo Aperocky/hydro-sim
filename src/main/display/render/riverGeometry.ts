@@ -14,6 +14,8 @@ export type Reach = {
     end: Point;
     gradient: number;
     marsh: number;
+    marshFrom: number;
+    marshTo: number;
 };
 
 function unit(x: number, y: number): Point {
@@ -80,12 +82,13 @@ export function curveReaches(rivers: RiverLine[], map?: Square[][]): Reach[] {
         let end = shorePoint(flowTo, direction, flowTo.submerged ? -intoLake : 0);
         let from = tangent(loc, direction), to = tangent(flowTo, direction);
         let handle = Math.hypot(end.x - start.x, end.y - start.y) * 0.38;
+        let marshFrom = marshAt(loc), marshTo = marshAt(flowTo);
         return {
             river, start, end,
             controlFrom: {x: start.x + from.x * handle, y: start.y + from.y * handle},
             controlTo: {x: end.x - to.x * handle, y: end.y - to.y * handle},
             gradient: Math.max(0, (waterLevel(loc) - waterLevel(flowTo)) / distance),
-            marsh: (marshAt(loc) + marshAt(flowTo)) / 2,
+            marsh: (marshFrom + marshTo) / 2, marshFrom, marshTo,
         };
     });
 }

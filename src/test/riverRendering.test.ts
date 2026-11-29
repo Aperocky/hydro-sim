@@ -13,6 +13,7 @@ import { RiverManager } from '../main/display/render/rivers';
 import { curveReaches, sampleReach } from '../main/display/render/riverGeometry';
 import { channelWidth, streamOpacity } from '../main/display/render/riverScale';
 import { RiverTerrain } from '../main/display/render/riverTerrain';
+import { drawRiverReaches } from '../main/display/render/riverStyle';
 import { SquareUtil } from '../main/components/square';
 
 test('renderer uses each branch volume and clears vanished rivers', () => {
@@ -244,4 +245,59 @@ test('the lake shoreline fades only near a connected river mouth', () => {
     expect(mouth.mouthCoverage(1, 1.5)).toBe(1);
     expect(mouth.mouthCoverage(1, 1.75)).toBeGreaterThan(0);
     expect(mouth.mouthCoverage(1, 2)).toBe(0);
+});
+
+function recordingGraphics() {
+    return {
+        lineStyle: jest.fn(),
+        moveTo: jest.fn(),
+        lineTo: jest.fn(),
+        bezierCurveTo: jest.fn(),
+        quadraticCurveTo: jest.fn(),
+        beginFill: jest.fn(),
+        drawCircle: jest.fn(),
+        endFill: jest.fn(),
+    };
+}
+
+test('only wide rivers have a shoreline, and it ends before the river reaches marsh', () => {
+    let sim = shorelineScene();
+    let dry = sim.map[0][0], next = sim.map[1][0];
+    let width = channelWidth(1_800_000_000);
+    let graphics = recordingGraphics();
+    drawRiverReaches(graphics as any, curveReaches([{loc: dry, flowTo: next, width: channelWidth(100_000_000)}]), true, 'shore');
+    expect(graphics.bezierCurveTo).not.toHaveBeenCalled();
+    drawRiverReaches(graphics as any, curveReaches([{loc: dry, flowTo: next, width}]), true, 'shore');
+    expect(graphics.bezierCurveTo).toHaveBeenCalledTimes(1);
+    expect(graphics.bezierCurveTo.mock.calls[0][4]).toBe(6);
+
+    next.previously_submerged = 2;
+    next.flow.aquiferDrain = 130_000;
+    graphics = recordingGraphics();
+    drawRiverReaches(graphics as any, curveReaches([{loc: dry, flowTo: next, width}], sim.map), true, 'shore');
+    expect(graphics.bezierCurveTo).toHaveBeenCalled();
+    expect(graphics.bezierCurveTo.mock.calls.every(call => call[4] < 4)).toBe(true);
+
+    dry.previously_submerged = 2;
+    dry.flow.aquiferDrain = 130_000;
+    graphics = recordingGraphics();
+    drawRiverReaches(graphics as any, curveReaches([{loc: dry, flowTo: next, width}], sim.map), true, 'shore');
+    expect(graphics.bezierCurveTo).not.toHaveBeenCalled();
+});
+
+test('a steep reach draws bright foam where a gentle reach has only a riffle', () => {
+    let sim = shorelineScene();
+    let from = sim.map[0][0], to = sim.map[1][0];
+    let width = channelWidth(800_000_000);
+    let graphics = recordingGraphics();
+    from.altitude = 12;
+    drawRiverReaches(graphics as any, curveReaches([{loc: from, flowTo: to, width}]), true, 'riffles');
+    expect(graphics.quadraticCurveTo).toHaveBeenCalledTimes(1);
+    expect(graphics.lineStyle.mock.calls.some(call => call[1] === 0xf4faf8)).toBe(false);
+
+    graphics = recordingGraphics();
+    from.altitude = 90;
+    drawRiverReaches(graphics as any, curveReaches([{loc: from, flowTo: to, width}]), true, 'riffles');
+    expect(graphics.quadraticCurveTo.mock.calls.length).toBeGreaterThan(4);
+    expect(graphics.lineStyle.mock.calls.some(call => call[1] === 0xf4faf8 && call[2] > 0.8)).toBe(true);
 });
