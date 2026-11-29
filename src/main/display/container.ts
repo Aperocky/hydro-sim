@@ -212,14 +212,17 @@ export class MapContainer {
                 let topLeft = this.camera.worldPoint(0, 0);
                 let bottomRight = this.camera.worldPoint(width, height);
                 let tileSize = scale * SPRITE_SIZE;
-                let wantsDetail = tileSize >= DETAIL_START_PX;
+                let zoomedIn = scale > fitScale;
+                // Fit stays on the fast overview even on tall displays.
+                let middleStart = Math.max(MIDDLE_START_PX, fitScale * SPRITE_SIZE);
+                let wantsDetail = zoomedIn && tileSize >= DETAIL_START_PX;
                 let middleFade = Math.max(0, Math.min(1,
-                    (tileSize - MIDDLE_START_PX) / (MIDDLE_FULL_PX - MIDDLE_START_PX)));
+                    (tileSize - middleStart) / (MIDDLE_FULL_PX - MIDDLE_START_PX)));
                 let bounds = {
                     left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y,
                 };
-                let warmMiddle = tileSize >= MIDDLE_PRELOAD_PX;
-                let warmDetail = tileSize >= DETAIL_PRELOAD_PX;
+                let warmMiddle = zoomedIn && tileSize >= MIDDLE_PRELOAD_PX;
+                let warmDetail = zoomedIn && tileSize >= DETAIL_PRELOAD_PX;
                 let riverTerrain = warmMiddle ? this.riverManager.getTerrain() : null;
                 let detailReady = this.details.update(this.simMap, bounds, Number(wantsDetail),
                     riverTerrain, undefined, warmDetail);
