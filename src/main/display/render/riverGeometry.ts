@@ -1,6 +1,8 @@
 import { Square } from '../../components/square';
 import { SPRITE_SIZE } from '../../constant/constant';
 import { Point } from '../camera';
+import { Biome, getBiome } from '../../sim/util/biome';
+import { CARDINAL_EDGES } from './terrainRelief';
 
 export type RiverLine = {loc: Square; flowTo: Square; width: number};
 export type WorldBounds = {left: number; top: number; right: number; bottom: number};
@@ -11,6 +13,7 @@ export type Reach = {
     controlTo: Point;
     end: Point;
     gradient: number;
+    marsh: number;
 };
 
 function unit(x: number, y: number): Point {
@@ -33,9 +36,26 @@ function waterLevel(square: Square): number {
     return square.altitude + (square.submerged ? square.depth : 0);
 }
 
-export function curveReaches(rivers: RiverLine[]): Reach[] {
+export function curveReaches(rivers: RiverLine[], map?: Square[][]): Reach[] {
     let incoming = new Map<Square, RiverLine>();
     let outgoing = new Map<Square, RiverLine>();
+    let marsh = new Map<Square, number>();
+    function marshAt(square: Square): number {
+        let cached = marsh.get(square);
+        if (cached !== undefined) return cached;
+        let weight = getBiome(square) === Biome.Marsh ? 1 : 0;
+        if (weight === 0 && map && !square.submerged) {
+            for (let {di, dj} of CARDINAL_EDGES) {
+                let neighbor = map[square.i + di]?.[square.j + dj];
+                if (neighbor && getBiome(neighbor) === Biome.Marsh) {
+                    weight = 0.42;
+                    break;
+                }
+            }
+        }
+        marsh.set(square, weight);
+        return weight;
+    }
     for (let river of rivers) {
         if ((incoming.get(river.flowTo)?.width ?? 0) < river.width) incoming.set(river.flowTo, river);
         if ((outgoing.get(river.loc)?.width ?? 0) < river.width) outgoing.set(river.loc, river);
@@ -65,6 +85,7 @@ export function curveReaches(rivers: RiverLine[]): Reach[] {
             controlFrom: {x: start.x + from.x * handle, y: start.y + from.y * handle},
             controlTo: {x: end.x - to.x * handle, y: end.y - to.y * handle},
             gradient: Math.max(0, (waterLevel(loc) - waterLevel(flowTo)) / distance),
+            marsh: (marshAt(loc) + marshAt(flowTo)) / 2,
         };
     });
 }

@@ -187,7 +187,7 @@ export class RiverManager {
 
     private prepareDetail(): void {
         if (this.reachChunks) return;
-        let reaches = curveReaches(this.collectRivers(this.sim, DETAIL_MIN_FLOW, channelWidth));
+        let reaches = curveReaches(this.collectRivers(this.sim, DETAIL_MIN_FLOW, channelWidth), this.sim.map);
         this.riverTerrain = new RiverTerrain(reaches);
         this.reachChunks = new Map();
         for (let reach of reaches) {

@@ -11,7 +11,7 @@ LAKE_COLOR_MAP.set(1, [0, 0, 130]);
 
 export const BIOME_COLORS = {
     water: LAKE_BLUE,
-    marsh: [105, 185, 205],
+    marsh: [82, 137, 105],
     saltPan: [238, 235, 222],
     cliff: [135, 130, 118],
     desert: [225, 190, 145],

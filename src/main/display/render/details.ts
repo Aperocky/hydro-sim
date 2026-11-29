@@ -5,7 +5,7 @@ import { Biome, getBiome } from '../../sim/util/biome';
 import { drawMiddleTerrain, MIDDLE_TILE_SIZE } from './middleTerrain';
 import { CARDINAL_EDGES, downhillFaces, reliefLight, slopeVector } from './terrainRelief';
 import { forEachCrown, isCanopy, terrainRandom } from './canopy';
-import { Color, DEEP_WATER, SHALLOW_WATER, WATER_BANK, waterDepthShade } from './waterPalette';
+import { Color, DEEP_WATER, MARSH_GROUND, MARSH_SHALLOWS, MARSH_WATER, SHALLOW_WATER, WATER_BANK, waterDepthShade } from './waterPalette';
 import { RiverTerrain } from './riverTerrain';
 import { WorldBounds } from './riverGeometry';
 
@@ -14,13 +14,13 @@ const GROUND_RESOLUTION = 12;
 const ART_TILE_SIZE = 48;
 const ATLAS_COLUMNS = 3;
 
-type Sample = {ground: Color; tint: Color; light: number; depth: number; wet: number};
+type Sample = {ground: Color; tint: Color; light: number; depth: number; wet: number; marsh: number};
 type Prop = {sprite: number; density: number; size: number};
 export type TerrainTint = 'terrain' | 'continuous' | {colors: ImageData; edges: Uint8Array};
 
 const GROUND: Record<Biome, Color> = {
     [Biome.Water]: [116, 124, 87],
-    [Biome.Marsh]: [93, 108, 59],
+    [Biome.Marsh]: MARSH_GROUND,
     [Biome.SaltPan]: [184, 172, 145],
     [Biome.Cliff]: [135, 124, 111],
     [Biome.Desert]: [148, 133, 93],
@@ -33,7 +33,6 @@ const GROUND: Record<Biome, Color> = {
 const PROPS: Partial<Record<Biome, Prop>> = {
     [Biome.Woodland]: {sprite: 0, density: 1.4, size: 0.54},
     [Biome.Grassland]: {sprite: 3, density: 0.22, size: 0.28},
-    [Biome.Marsh]: {sprite: 4, density: 2.6, size: 0.53},
     [Biome.Cliff]: {sprite: 6, density: 1, size: 0.86},
     [Biome.Desert]: {sprite: 7, density: 0.65, size: 0.42},
     [Biome.SaltPan]: {sprite: 8, density: 0.85, size: 0.57},
@@ -173,7 +172,8 @@ export class TerrainDetails {
                 let light = reliefLight(slopeVector(map, square));
                 let shade = square.submerged ? 1 : 1 + light * 0.32;
                 let ground = GROUND[biome].map(channel => channel * shade) as Color;
-                column.push({ground, tint, light, wet: square.submerged ? 1 : 0, depth: square.submerged ? square.depth : 0});
+                column.push({ground, tint, light, wet: square.submerged ? 1 : 0,
+                    depth: square.submerged ? square.depth : 0, marsh: biome === Biome.Marsh ? 1 : 0});
             }
             samples.push(column);
         }
@@ -188,13 +188,16 @@ export class TerrainDetails {
                 let a = samples[i][j], b = samples[i + 1][j], c = samples[i][j + 1], d = samples[i + 1][j + 1];
                 let ab = (1 - u) * (1 - v), bb = u * (1 - v), cb = (1 - u) * v, db = u * v;
                 let wet = a.wet * ab + b.wet * bb + c.wet * cb + d.wet * db;
+                let marsh = a.marsh * ab + b.marsh * bb + c.marsh * cb + d.marsh * db;
                 let wx = startI * GROUND_RESOLUTION + x;
                 let grain = terrainRandom(wx, wy) - 0.5;
                 let patch = Math.sin(wx * 0.16 + Math.sin(wy * 0.19)) * Math.cos(wy * 0.13 - wx * 0.06);
-                let coast = wet + patch * 0.055;
-                let water = smooth((coast - 0.43) / 0.14);
-                let bank = smooth(1 - Math.abs(coast - 0.36) / 0.19) * 0.27;
-                let depth = water > 0 ? (a.depth * ab + b.depth * bb + c.depth * cb + d.depth * db) / wet : 0;
+                let wetlandFringe = Math.min(1, marsh * 2.45) * smooth(wet * 4);
+                let coast = wet + patch * mix(0.055, 0.13, wetlandFringe);
+                let feather = wetlandFringe * 0.20;
+                let water = smooth((coast - 0.43 + feather) / (0.14 + feather * 2));
+                let bank = smooth(1 - Math.abs(coast - 0.36) / mix(0.19, 0.37, wetlandFringe)) * 0.27;
+                let depth = wet > 0 && water > 0 ? (a.depth * ab + b.depth * bb + c.depth * cb + d.depth * db) / wet : 0;
                 let deep = smooth(coast) * waterDepthShade(depth);
                 let ripple = water > 0 ? Math.sin(wy * 1.07 + Math.sin(wx * 0.21)) * 2 : 0;
                 let shallows = smooth(1 - Math.abs(coast - 0.66) / 0.16) * 0.32;
@@ -202,8 +205,12 @@ export class TerrainDetails {
                 let offset = (y * surface.width + x) * 4;
                 for (let channel = 0; channel < 3; channel++) {
                     let ground = a.ground[channel] * ab + b.ground[channel] * bb + c.ground[channel] * cb + d.ground[channel] * db;
-                    let lake = mix(mix(SHALLOW_WATER[channel], DEEP_WATER[channel], deep), SHALLOW_WATER[channel], shallows);
-                    let land = mix(ground, WATER_BANK[channel], bank);
+                    let shallowColor = mix(SHALLOW_WATER[channel], MARSH_SHALLOWS[channel], wetlandFringe);
+                    let deepColor = mix(DEEP_WATER[channel], MARSH_WATER[channel], wetlandFringe);
+                    let lake = mix(mix(shallowColor, deepColor, deep), shallowColor, shallows);
+                    let land = mix(ground, mix(WATER_BANK[channel], MARSH_SHALLOWS[channel], wetlandFringe), bank);
+                    let moss = marsh * Math.max(0, patch);
+                    land = mix(land, MARSH_WATER[channel], moss * 0.6);
                     let surfaceColor = mix(land + grain * 13 + patch * 10, lake + ripple + grain * 5, water);
                     if (tinted) {
                         let tint = a.tint[channel] * ab + b.tint[channel] * bb + c.tint[channel] * cb + d.tint[channel] * db;
@@ -238,6 +245,10 @@ export class TerrainDetails {
         for (let j = Math.max(0, startJ - 1); j < Math.min(map.length, startJ + height + 1); j++) {
             for (let i = Math.max(0, startI - 1); i < Math.min(map.length, startI + width + 1); i++) {
                 let square = map[i][j], biome = getBiome(square);
+                if (biome === Biome.Marsh) {
+                    this.drawMarshPlants(square, map, startI, startJ, rivers, draw);
+                    continue;
+                }
                 if (isCanopy(biome)) continue;
                 let prop = PROPS[biome];
                 if (!prop) continue;
@@ -275,6 +286,31 @@ export class TerrainDetails {
         forEachCrown(map, startI, startJ, width, height, crown => {
             draw(crown.sprite, crown.x - startI, crown.y - startJ, crown.size, crown.angle);
         });
+    }
+
+    private drawMarshPlants(square: Square, map: Square[][], startI: number, startJ: number, rivers: RiverTerrain | null,
+        draw: (sprite: number, x: number, y: number, size: number, angle: number) => void): void {
+        let {i, j} = square;
+        for (let [edge, {di, dj}] of CARDINAL_EDGES.entries()) {
+            if (!map[i + di]?.[j + dj]?.submerged) continue;
+            for (let n = 0; n < 3; n++) {
+                let seed = terrainRandom(i * 7 + edge, j * 11 + n);
+                let along = (n - 1) * 0.26 + (seed - 0.5) * 0.15;
+                let offset = 0.36 + 0.12 * seed;
+                draw(4, i - startI + 0.5 + di * offset + dj * along,
+                    j - startJ + 0.5 + dj * offset + di * along, 0.27 + 0.26 * seed, (seed - 0.5) * 0.8);
+            }
+        }
+        // Test multiple positions so the patches hug curved banks and leave open water between them.
+        for (let n = 0; n < 8; n++) {
+            let seed = terrainRandom(i * 13 + n, j * 17 + 9);
+            let x = i + 0.08 + 0.84 * terrainRandom(i * 13 + n, j * 17 + 3);
+            let y = j + 0.08 + 0.84 * terrainRandom(i * 13 + n, j * 17 + 7);
+            let bank = rivers?.distanceFromChannel(x, y) ?? Infinity;
+            let byRiver = bank > 0 && bank < 0.88;
+            if (!byRiver && n >= 3) continue;
+            draw(4, x - startI, y - startJ, 0.29 + seed * 0.29, (seed - 0.5) * 0.8);
+        }
     }
 
     private drawBasinEdges(context: CanvasRenderingContext2D, edges: Uint8Array, size: number,

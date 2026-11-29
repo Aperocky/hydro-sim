@@ -9,7 +9,7 @@ import { Console } from './console';
 import * as COLOR from '../constant/colors';
 import dataStore from './helper/dataStore';
 import generalInfo from '../sim/read/generalInfo';
-import { getBiome } from '../sim/util/biome';
+import { Biome, getBiome } from '../sim/util/biome';
 import { MapCamera, Point } from './camera';
 import { MapInput } from './mapInput';
 import { TerrainDetails, TerrainTint } from './render/details';
@@ -286,6 +286,9 @@ export class MapContainer {
                     : 0.18 + 0.1 * Math.min(1, (gradient - 50) / 150);
                 let reliefColor = SpriteUtil.getColor(square.altitude, baseConf)
                     .map(channel => Math.floor(channel * (1 - darkening)));
+                if (getBiome(square) === Biome.Marsh) {
+                    reliefColor = reliefColor.map((channel, index) => 0.67 * channel + 0.33 * COLOR.BIOME_COLORS.marsh[index]);
+                }
                 return this.applyHillshade(reliefColor, square);
             }
             case 'altitude': {

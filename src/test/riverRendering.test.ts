@@ -216,3 +216,20 @@ test('river terrain leaves room for a curved channel without clearing the whole 
     expect(terrain.canPlaceProp(1.1, 1.1, 0.5)).toBe(false);
     expect(terrain.canPlaceProp(1.3, 0.6, 0.5)).toBe(true);
 });
+
+test('detail reaches maximum width at 5B and an 800M channel leaves most of the tile visible', () => {
+    expect(channelWidth(800_000_000)).toBeLessThan(2);
+    expect(channelWidth(4_999_999_999)).toBeLessThan(channelWidth(5_000_000_000));
+    expect(channelWidth(5_000_000_000)).toBeCloseTo(3.1);
+    expect(channelWidth(10_000_000_000)).toBe(channelWidth(5_000_000_000));
+});
+
+test('a marsh along a river bank affects adjacent reaches', () => {
+    let sim = shorelineScene();
+    let from = sim.map[1][1], to = sim.map[1][2];
+    let line = {loc: from, flowTo: to, width: 1};
+    expect(curveReaches([line], sim.map)[0].marsh).toBe(0);
+    sim.map[0][1].previously_submerged = 2;
+    sim.map[0][1].flow.aquiferDrain = 120_000;
+    expect(curveReaches([line], sim.map)[0].marsh).toBeGreaterThan(0);
+});
