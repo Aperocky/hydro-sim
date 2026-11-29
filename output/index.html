@@ -32,6 +32,7 @@
         }
         #controlPanel { top: 14px; left: 14px; width: max-content; max-width: calc(100% - 28px); }
         .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 10px; }
+        #reload { margin-left: auto; }
         h1 { font-size: 19px; margin: 0 3px 0 0; letter-spacing: -.03em; }
         #sim_year { font-size: 12px; font-variant-numeric: tabular-nums; color: #b9c8bb; white-space: nowrap; }
         .primary { background: #b8d594; border-color: #b8d594; color: #18251a; font-weight: 650; }
@@ -80,6 +81,10 @@
         @media (min-width: 761px) and (max-width: 850px) {
             #inspector { top: 120px; }
         }
+        @media (max-width: 850px) {
+            .tools { position: static; }
+            .tool-menu { top: calc(100% + 6px); right: 0; max-width: 100%; }
+        }
         @media (max-width: 760px) {
             #controlPanel { top: 8px; left: 8px; max-width: calc(100% - 16px); }
             #inspector { top: auto; right: auto; bottom: 8px; left: 8px; width: min(285px, calc(100% - 180px)); }
@@ -92,8 +97,6 @@
             .toolbar h1 { font-size: 17px; }
             .toolbar > button { font-size: 13px; padding-inline: 7px; }
             .toolbar select { max-width: 114px; }
-            .tools { position: static; }
-            .tool-menu { top: calc(100% + 6px); right: 0; max-width: 100%; }
         }
     </style>
     <script defer src="script.js"></script>
@@ -106,7 +109,6 @@
             <output id="sim_year" aria-live="polite">Year 0</output>
             <button class="primary" id="run" type="button">Next year</button>
             <button id="decade" type="button">Decade</button>
-            <button id="reload" type="button">Regenerate</button>
             <label class="layer label">Map
                 <select id="map_layer">
                     <option value="base">Terrain</option>
@@ -157,6 +159,7 @@
                     </section>
                 </div>
             </details>
+            <button id="reload" type="button">Regenerate</button>
         </div>
     </header>
 
