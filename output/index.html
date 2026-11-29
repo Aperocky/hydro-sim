@@ -59,7 +59,7 @@
         .brush-control { display: grid; grid-template-columns: 52px minmax(0, 1fr) 28px; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
         .brush-control input { width: 100%; accent-color: #b8d594; }
         .brush-control output { text-align: right; font-variant-numeric: tabular-nums; }
-        .menu-source { display: inline-block; margin: 12px 0 0; font-size: 12px; }
+        .menu-source { font-size: 12px; }
         #inspector { top: 76px; right: 14px; width: min(312px, calc(100% - 28px)); }
         #inspector > summary { display: flex; align-items: center; padding: 10px 12px; font-size: 13px; font-weight: 650; }
         #inspector > summary::after { margin-left: auto; }
@@ -77,6 +77,9 @@
         .map-nav button { min-width: 37px; }
         #zoom_level { width: 55px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
         #map_hint { left: 14px; bottom: 14px; pointer-events: none; padding: 8px 10px; font-size: 12px; color: #cfddd0; }
+        @media (min-width: 761px) and (max-width: 850px) {
+            #inspector { top: 120px; }
+        }
         @media (max-width: 760px) {
             #controlPanel { top: 8px; left: 8px; max-width: calc(100% - 16px); }
             #inspector { top: auto; right: auto; bottom: 8px; left: 8px; width: min(285px, calc(100% - 180px)); }
@@ -86,8 +89,11 @@
             #zoom_level { display: none; }
             #map_hint { display: none; }
             .toolbar { gap: 6px; padding: 7px; }
+            .toolbar h1 { font-size: 17px; }
+            .toolbar > button { font-size: 13px; padding-inline: 7px; }
             .toolbar select { max-width: 114px; }
-            .tool-menu { position: fixed; top: 100px; right: 8px; max-width: calc(100% - 16px); }
+            .tools { position: static; }
+            .tool-menu { top: calc(100% + 6px); right: 0; max-width: 100%; }
         }
     </style>
     <script defer src="script.js"></script>
@@ -100,6 +106,7 @@
             <output id="sim_year" aria-live="polite">Year 0</output>
             <button class="primary" id="run" type="button">Next year</button>
             <button id="decade" type="button">Decade</button>
+            <button id="reload" type="button">Regenerate</button>
             <label class="layer label">Map
                 <select id="map_layer">
                     <option value="base">Terrain</option>
@@ -146,8 +153,7 @@
                         </div>
                     </section>
                     <section>
-                        <button id="reload" type="button">Regenerate</button>
-                        <br><a class="menu-source" href="https://github.com/aperocky/hydro-sim">Source code</a>
+                        <a class="menu-source" href="https://github.com/aperocky/hydro-sim">Source code</a>
                     </section>
                 </div>
             </details>
