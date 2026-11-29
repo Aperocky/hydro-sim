@@ -23,6 +23,8 @@ export const RAINFOREST_PRECIPITATION_THRESHOLD = 1000;
 export const BIOME_UPGRADE_YEARS = 5;
 export const BIOME_DEGRADE_YEARS = 3;
 
+const WOODLAND_MOISTURE_THRESHOLD = 3;
+
 const VEGETATION = [
     Biome.Desert,
     Biome.Grassland,
@@ -57,14 +59,15 @@ export function getPotentialBiome(square: Square, localGradient: number = square
 
     if (
         wasRecentlySubmerged(square, MARSH_ANY_GRADIENT_TURNS) ||
-        (wasRecentlySubmerged(square, MARSH_SUBMERGENCE_TURNS) && localGradient < FLAT_WETLAND_GRADIENT)
+        (wasRecentlySubmerged(square, MARSH_SUBMERGENCE_TURNS) &&
+            localGradient < FLAT_WETLAND_GRADIENT && moisture >= WOODLAND_MOISTURE_THRESHOLD)
     ) {
         return Biome.Marsh;
     }
     if (moisture < 1) {
         return Biome.Desert;
     }
-    if (moisture < 3) {
+    if (moisture < WOODLAND_MOISTURE_THRESHOLD) {
         return Biome.Grassland;
     }
     if (
@@ -81,6 +84,12 @@ export function getPotentialBiome(square: Square, localGradient: number = square
 
 export function updateBiomeState(square: Square): void {
     let potential = getPotentialBiome(square);
+    if (potential === Biome.Grassland && wasRecentlySubmerged(square, MARSH_SUBMERGENCE_TURNS)) {
+        // Expire the marsh timer while retaining the tile's history for salt pans.
+        square.previously_submerged = MARSH_SUBMERGENCE_TURNS;
+        setVegetation(square, Biome.Grassland);
+        return;
+    }
     let potentialLevel = VEGETATION.indexOf(potential);
     if (potentialLevel === -1) return;
 

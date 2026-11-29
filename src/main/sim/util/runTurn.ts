@@ -7,10 +7,10 @@ import { processOverflows } from './processOverflowEvent';
 import { fillAquiferWithEffectivePrecip } from './riverUtil';
 import lakebedSmudge from './lakebedSmudge';
 import * as constant from '../../constant/constant';
-import { updateBiomeState } from './biome';
+import { MARSH_SUBMERGENCE_TURNS, updateBiomeState } from './biome';
 
 
-export const SUBMERGENCE_MEMORY_TURNS = 20;
+export const SUBMERGENCE_MEMORY_TURNS = MARSH_SUBMERGENCE_TURNS;
 
 // Turn phases:
 // 1. apply pending erosion deltas from last turn

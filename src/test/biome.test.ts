@@ -1,6 +1,7 @@
 import { FlowUtil } from '../main/components/flow';
 import { Square, SquareUtil } from '../main/components/square';
 import { Biome, getBiome, getMoistureIndex, getPotentialBiome, updateBiomeState } from '../main/sim/util/biome';
+import { SUBMERGENCE_MEMORY_TURNS, updateSubmergenceHistory } from '../main/sim/util/runTurn';
 
 function makeSquare(aquiferDrain: number, precipitation: number = 0): Square {
     return {
@@ -75,6 +76,40 @@ test('biome classifier maps very recently submerged squares to marsh regardless 
     square.previously_submerged = 4;
 
     expect(getBiome(square, 100)).toBe(Biome.Marsh);
+});
+
+test('grass ends the marsh timer at turn five and only a flood can restart it', () => {
+    let square = makeSquare(Math.exp(2.5) * 10000);
+    square.vegetation = Biome.Woodland;
+    square.previously_submerged = 4;
+    let sim = {size: 1, map: [[square]]} as any;
+
+    expect(getBiome(square)).toBe(Biome.Marsh);
+    updateSubmergenceHistory(sim);
+    updateBiomeState(square);
+    expect(getBiome(square)).toBe(Biome.Grassland);
+    expect(square.previously_submerged).toBe(SUBMERGENCE_MEMORY_TURNS);
+
+    square.flow.aquiferDrain = Math.exp(3) * 10000;
+    updateSubmergenceHistory(sim);
+    updateBiomeState(square);
+    expect(getBiome(square)).toBe(Biome.Grassland);
+
+    square.submerged = true;
+    updateSubmergenceHistory(sim);
+    square.submerged = false;
+    updateSubmergenceHistory(sim);
+    expect(getBiome(square)).toBe(Biome.Marsh);
+});
+
+test('a marsh with moisture three keeps its timer on the fifth dry turn', () => {
+    let square = makeSquare(Math.exp(3) * 10000);
+    square.previously_submerged = 5;
+
+    updateBiomeState(square);
+
+    expect(getBiome(square)).toBe(Biome.Marsh);
+    expect(square.previously_submerged).toBe(5);
 });
 
 test('biome classifier maps recently submerged dry flats to salt pan over marsh', () => {
