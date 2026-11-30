@@ -1,20 +1,31 @@
 # HydroSim
 
-HydroSim is a browser-based landscape simulator inspired by digging channels, pits, and dams in wet sand. Watch rivers carve valleys, lakes fill and spill, and sediment build deltas across a generated landscape.
+HydroSim is a browser-based landscape simulator inspired by digging channels, pits, and dams in wet sand. Watch rivers carve valleys, lakes fill and spill, and sediment build deltas across a generated landscape. Zoom in for beautiful details on a simulation where things happen without your input!
 
 [Open HydroSim in a desktop browser](https://aperocky.com/projects/hydrosim/).
 
 ## Explore the map
 
-- **Next year** and **Decade** advance time. **Regenerate** starts a new landscape.
-- Drag to pan and zoom in for a detailed view of terrain, vegetation, and rivers. Use **Map** and **Overlay** to explore altitude, biomes, drainage basins, and more.
-- Under **Tools**, use **God mode** to edit local rainfall or elevation, or **Climate Change** to change conditions across the map.
+**A century of change.** The same watershed at year 150 and year 250, with the valley carved deeper.
 
-## How water shapes the terrain
+[![Watershed at year 150 with the Inspector showing a lake tile](images/watershed-year-150.png)](images/watershed-year-150.png)
+[![The same watershed at year 250 with the pinned tile now woodland](images/watershed-year-250.png)](images/watershed-year-250.png)
 
-Rivers carrying at least 100 million m³ per year can split between their two lowest downhill exits. Bed buildup can make a split easier. Equal exits divide the flow evenly, and the lower exit takes 90% at the largest allowed elevation gap. [River routing code](src/main/sim/util/riverRouting.ts)
+**River canyon.** Zoom in to see the details
 
-Lakes overflow through spillways. Sediment can raise a channel bed by up to 1 m per year after erosion. At a lake mouth, delta deposits can reach 1 m above the water at the entry tile. The ceiling drops 0.3 m with every submerged tile the sediment travels. [Erosion and deposition code](src/main/sim/util/erosion.ts)
+[![A river running between cliff ledges and patches of woodland](images/river-canyon.png)](images/river-canyon.png)
+
+**Delta channels.** Follow the river as it creates a delta
+
+[![Branching channels spread across a delta dotted with vegetation](images/delta-channels.png)](images/delta-channels.png)
+
+**Forested shoreline.** On the other side of the map, a dense forest into a quiet lake.
+
+[![Streams weave through dense forest along a shoreline](images/forested-shoreline.png)](images/forested-shoreline.png)
+
+**Other modes** The map has other modes - shown here are altitude ith precipitation overlay.
+
+[![Altitude map with the Precipitation overlay and a visible river network](images/altitude-and-precipitation.png)](images/altitude-and-precipitation.png)
 
 ## Run locally
 
