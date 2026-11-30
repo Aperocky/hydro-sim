@@ -5,7 +5,7 @@ import { RiverTerrain } from './riverTerrain';
 import { smooth } from './surfaceSampling';
 import { CARDINAL_EDGES } from './terrainRelief';
 
-type Cliff = {di: number; dj: number; layers: number; corner?: boolean};
+type Cliff = {di: number; dj: number; layers: number; corner?: 'bend' | 'diagonal'};
 type CliffPort = {side: Point; toward: Point};
 type RiverBankFace = {face: Cliff; drop: number; tangent: Point};
 
@@ -54,12 +54,16 @@ export function detailedCliff(map: Square[][], square: Square, rivers?: RiverTer
     if (!bank || bankDrop < steepest * 0.68) return face;
     let banks = cardinalBanks.filter(item => item.drop >= steepest * 0.68).sort((a, b) => b.drop - a.drop);
     let first = banks[0];
-    let second = first && banks.find(candidate => candidate.face.di * first.face.di + candidate.face.dj * first.face.dj === 0 &&
-        Math.abs(candidate.tangent.x * first.tangent.x + candidate.tangent.y * first.tangent.y) < 0.92);
-    if (second) {
-        return {
-            di: first.face.di + second.face.di, dj: first.face.dj + second.face.dj,
-            layers: Math.max(first.face.layers, second.face.layers), corner: true,
+    for (let second of banks.slice(1)) {
+        if (second.face.di * first.face.di + second.face.dj * first.face.dj !== 0) continue;
+        let di = first.face.di + second.face.di, dj = first.face.dj + second.face.dj;
+        let bend = Math.abs(second.tangent.x * first.tangent.x + second.tangent.y * first.tangent.y) < 0.92;
+        // A straight diagonal channel has two adjacent downhill tiles on the same bank.
+        // Their shared face crosses the far edges and joins the diagonal faces one tile back.
+        let acrossChannel = [first.tangent, second.tangent].every(tangent =>
+            Math.abs(di * tangent.x + dj * tangent.y) * Math.SQRT1_2 <= 0.35);
+        if (bend || acrossChannel) return {
+            di, dj, layers: Math.max(first.face.layers, second.face.layers), corner: bend ? 'bend' : 'diagonal',
         };
     }
     return bank;
@@ -89,20 +93,25 @@ function cliffNeighbor(map: Square[][], cliffs: ReadonlyMap<Square, Cliff>, squa
     return cliffs.get(map[square.i + side.x]?.[square.j + side.y]);
 }
 
-function connectOutsideBend(map: Square[][], cliffs: ReadonlyMap<Square, Cliff>, square: Square, face: Cliff,
+function connectRiverBank(map: Square[][], cliffs: ReadonlyMap<Square, Cliff>, square: Square, face: Cliff,
     rivers: RiverTerrain): Cliff {
     let {i, j} = square;
     let {di, dj} = face;
-    if (!di || !dj || face.corner) return face;
+    if (face.corner) return face;
     let drop = exposedDrop(square, map[i + di][j + dj]);
-    // At a bend the rounded channel can point past the adjacent bank. Close the wall
-    // when the direct drop is comparable and both neighboring ledges already line up.
-    for (let direction of [{di, dj: 0}, {di: 0, dj}]) {
-        let neighbor = map[i + direction.di][j + direction.dj];
+    let diagonal = di !== 0 && dj !== 0;
+    let alternatives = diagonal ? [{di, dj: 0}, {di: 0, dj}] : [{di: dj, dj: di}, {di: -dj, dj: -di}];
+    // A rounded channel can hide a bank from the direction check at a turn.
+    // Use the alternate face when both neighboring ledges meet it and the drop supports it.
+    for (let direction of alternatives) {
+        let neighbor = map[i + direction.di]?.[j + direction.dj];
+        if (!neighbor) continue;
         let directDrop = exposedDrop(square, neighbor);
         if (directDrop < Math.max(100, drop * 0.68) || !rivers.channelTangent(neighbor.i + 0.5, neighbor.j + 0.5)) continue;
-        let direct = {...direction, layers: ledgeCount(directDrop)};
-        if (cliffPorts(direct).every(port => sharedCliff(port, cliffNeighbor(map, cliffs, square, port)))) return direct;
+        let alternate: Cliff = diagonal ? {...direction, layers: ledgeCount(directDrop)} : {
+            di: di + direction.di, dj: dj + direction.dj, layers: Math.max(face.layers, ledgeCount(directDrop)), corner: 'bend',
+        };
+        if (cliffPorts(alternate).every(port => sharedCliff(port, cliffNeighbor(map, cliffs, square, port)))) return alternate;
     }
     return face;
 }
@@ -141,7 +150,7 @@ export function drawDetailedCliffs(context: CanvasRenderingContext2D, map: Squar
         cliffs = new Map(candidates);
         for (let [square, face] of candidates) {
             if (square.i < startI - 1 || square.i > startI + width || square.j < startJ - 1 || square.j > startJ + height) continue;
-            cliffs.set(square, connectOutsideBend(map, candidates, square, face, rivers));
+            cliffs.set(square, connectRiverBank(map, candidates, square, face, rivers));
         }
     }
     for (let i = startI; i < startI + width; i++) {
@@ -187,7 +196,7 @@ function drawCliff(context: CanvasRenderingContext2D, square: Square, face: Clif
             let point = (part: 'crest' | 'foot') => {
                 let a = nominal[0][part], b = nominal[1][part];
                 let start = edges[0][part], end = edges[1][part];
-                let elbow = face.corner ? 2 * t * (1 - t) : 0;
+                let elbow = face.corner === 'bend' ? 2 * t * (1 - t) : 0;
                 let inset = part === 'crest' ? crestInset : footInset;
                 return {
                     x: a.x * (1 - t - elbow / 2) + b.x * (t - elbow / 2) + di * (0.5 - inset) * elbow

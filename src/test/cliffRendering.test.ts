@@ -58,7 +58,28 @@ test('a wall on the inside of a river bend joins both banks', () => {
         loc, flowTo: channel[index + 1], width: 1, volume: 800_000_000,
     }))));
     let corner = detailedCliff(map, map[1][2], river);
-    expect(corner).toEqual({di: 1, dj: -1, layers: 2, corner: true});
+    expect(corner).toEqual({di: 1, dj: -1, layers: 2, corner: 'bend'});
+});
+
+test.each([1, -1])('ledge segments join along both banks of a diagonal river (%i)', direction => {
+    let size = 7, map = levelGround(size);
+    let row = (i: number) => direction > 0 ? i : size - 1 - i;
+    let channel = map.map((column, i) => column[row(i)]);
+    for (let square of channel) square.altitude = 640;
+    let river = new RiverTerrain(curveReaches(channel.slice(0, -1).map((loc, index) => ({
+        loc, flowTo: channel[index + 1], width: 1, volume: 800_000_000,
+    }))));
+    for (let side of [1, -1]) {
+        let near = detailedCliff(map, map[3][row(3) + side], river);
+        let far = detailedCliff(map, map[3 - side * direction][row(3) + side], river);
+        expect(near).toEqual({di: side * direction, dj: -side, layers: 2, corner: 'diagonal'});
+        expect(far).toEqual({di: side * direction, dj: -side, layers: 2});
+        for (let rank = 0; rank < 2; rank++) {
+            let a = cliffLedgeAtEdge(near!, rank, 0, far!), b = cliffLedgeAtEdge(far!, rank, 0, near!);
+            expect(a.crest).toEqual({x: b.crest.x - side * direction, y: b.crest.y});
+            expect(a.foot).toEqual({x: b.foot.x - side * direction, y: b.foot.y});
+        }
+    }
 });
 
 test('shared layers join exactly across tiles and an extra ledge tapers at the join', () => {
