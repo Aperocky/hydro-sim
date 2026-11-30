@@ -1,57 +1,31 @@
-## Hydro-Sim
+# HydroSim
 
-I used to spend countless day at the beach (especially those with water coming from wetsand up) digging channels and pits and dams, and then draining them. Water flowing across sand quickly creates features on a much shorter scale than nature at a great pace. A delta of sand can form in as soon as a minute, and these features are facinating.
+HydroSim is a browser-based landscape simulator inspired by digging channels, pits, and dams in wet sand. Watch rivers carve valleys, lakes fill and spill, and sediment build deltas across a generated landscape.
 
-I haven't been able to spend much time on the beach with flowing water, but what I do have is a computer. And I'm going to write a simulator that will grow those features, change climate and carry virtual sediments in a browser. So I can have (MY KIND OF) beach experience at my laptop.
+[Open HydroSim in a desktop browser](https://aperocky.com/projects/hydrosim/).
 
-Preliminary available at:
+## Explore the map
 
-http://aperocky.com/hydrosim
+- **Next year** and **Decade** advance time. **Regenerate** starts a new landscape.
+- Drag to pan and zoom in for a detailed view of terrain, vegetation, and rivers. Use **Map** and **Overlay** to explore altitude, biomes, drainage basins, and more.
+- Under **Tools**, use **God mode** to edit local rainfall or elevation, or **Climate Change** to change conditions across the map.
 
-![What it looks like](/images/features.png)
+## How water shapes the terrain
 
-![What it looks like](/images/moar.png)
+Rivers carrying at least 100 million m³ per year can split between their two lowest downhill exits. Bed buildup can make a split easier. Equal exits divide the flow evenly, and the lower exit takes 90% at the largest allowed elevation gap. [River routing code](src/main/sim/util/riverRouting.ts)
 
-## Progress
+Lakes overflow through spillways. Sediment can raise a channel bed by up to 1 m per year after erosion. At a lake mouth, delta deposits can reach 1 m above the water at the entry tile. The ceiling drops 0.3 m with every submerged tile the sediment travels. [Erosion and deposition code](src/main/sim/util/erosion.ts)
 
-:recycle: *Terrain Providing Flask(local) Backend. (Deprecating)*
+## Run locally
 
-:white_check_mark: *Sim reading from the local Backend*
+Run these commands from the repository root with Node.js, npm, Make, and Python 3 installed.
 
-:white_check_mark: *Sim creating appropriately*
+```sh
+npm ci
+make tsc
+python3 -m http.server 8000 --bind 127.0.0.1 --directory output
+```
 
-:white_check_mark: *Basic structure of component/sim thought out*
+Open the local simulator. After changing TypeScript, run `make tsc` again and refresh. [Local simulator](http://127.0.0.1:8000/)
 
-:white_check_mark: *Sim populating the flow directions*
-
-:white_check_mark: *Sim populating the basins*
-
-:white_check_mark: *Visualization: Display Altitude map*
-
-:white_check_mark: *Visualization: Display precipitation, basins and watershed*
-
-:white_check_mark: *build static flow volume chart with first turn fill up*
-
-:white_check_mark: *build logic to process overflowe events and superbasin creation*
-
-:white_check_mark: *build basin overflow, merge actions*
-
-:white_check_mark: *build actual flow volume, and lake fill up turn based action*
-
-:white_check_mark: *Visualization: Display rivers and lakes*
-
-:black_square_button: *Add sedimentation and erosion*
-
-:white_check_mark: *Climate change on whims*
-
-:white_check_mark: *Add vegetation to display*
-
-:white_check_mark: *Park a domain*
-
-:black_square_button: *Hook that domain to route53*
-
-:black_square_button: *Build stack with lambda and apig*
-
-:black_square_button: *Migrate frontend stack from local to S3*
-
-:black_square_button: *Bask in glory*
+Run the tests with `make test`.
