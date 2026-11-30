@@ -244,7 +244,7 @@ export class TerrainDetails {
         if (close) {
             let ground = this.drawGround(map, startI, startJ, width, height, rivers);
             context.drawImage(ground, 0, 0, surface.width, surface.height);
-            let cliffs = drawDetailedCliffs(context, map, startI, startJ, width, height, resolution);
+            let cliffs = drawDetailedCliffs(context, map, startI, startJ, width, height, resolution, rivers);
             if (this.atlas) this.drawProps(context, map, startI, startJ, width, height, rivers, foreground, cliffs);
         } else {
             let dryMask = paintMiddleColors(context, map, palette, startI, startJ, width, height, resolution, rivers);
@@ -370,7 +370,7 @@ export class TerrainDetails {
     }
 
     private drawProps(context: CanvasRenderingContext2D, map: Square[][], startI: number, startJ: number,
-        width: number, height: number, rivers: RiverTerrain | null, foreground: Crown[], cliffs: Set<Square>): void {
+        width: number, height: number, rivers: RiverTerrain | null, foreground: Crown[], cliffs: ReadonlyMap<Square, unknown>): void {
         let cell = this.atlas.naturalWidth / ATLAS_COLUMNS;
         let draw = (sprite: number, x: number, y: number, size: number, angle: number) => {
             if (rivers && !rivers.canPlaceProp(x + startI, y + startJ, size)) return;

@@ -1,8 +1,10 @@
 import { SquareUtil } from '../main/components/square';
-import { detailedCliff } from '../main/display/render/cliffArt';
+import { cliffLedgeAtEdge, detailedCliff } from '../main/display/render/cliffArt';
+import { curveReaches } from '../main/display/render/riverGeometry';
+import { RiverTerrain } from '../main/display/render/riverTerrain';
 
-function levelGround() {
-    return Array.from({length: 3}, (_, i) => Array.from({length: 3}, (_, j) =>
+function levelGround(size = 3) {
+    return Array.from({length: size}, (_, i) => Array.from({length: size}, (_, j) =>
         Object.assign(SquareUtil.createSquare(0, 0), {i, j, altitude: 800})));
 }
 
@@ -28,4 +30,52 @@ test('the cliff above lake water uses the exposed drop to the lake surface', () 
     expect(detailedCliff(map, map[1][1])).toEqual({di: 0, dj: -1, layers: 1});
     map[1][1].submerged = true;
     expect(detailedCliff(map, map[1][1])).toBeNull();
+});
+
+test('a canyon wall faces across the river even when the downstream tile is lower', () => {
+    let map = levelGround();
+    let bank = map[0][1], upstream = map[1][1], downstream = map[1][2];
+    upstream.altitude = 650;
+    downstream.altitude = 595;
+    let river = new RiverTerrain(curveReaches([{loc: upstream, flowTo: downstream, width: 1, volume: 800_000_000}]));
+    expect(detailedCliff(map, bank)).toEqual({di: 1, dj: 1, layers: 3});
+    expect(detailedCliff(map, bank, river)).toEqual({di: 1, dj: 0, layers: 2});
+});
+
+test('a cliff falling along the river still faces downstream', () => {
+    let map = levelGround();
+    let upstream = map[1][1], downstream = map[1][2];
+    downstream.altitude = 590;
+    let river = new RiverTerrain(curveReaches([{loc: upstream, flowTo: downstream, width: 1, volume: 800_000_000}]));
+    expect(detailedCliff(map, upstream, river)).toEqual({di: 0, dj: 1, layers: 3});
+});
+
+test('a wall on the inside of a river bend joins both banks', () => {
+    let map = levelGround(5);
+    let channel = [map[0][1], map[1][1], map[2][1], map[2][2], map[2][3], map[2][4]];
+    for (let square of channel) square.altitude = 640;
+    let river = new RiverTerrain(curveReaches(channel.slice(0, -1).map((loc, index) => ({
+        loc, flowTo: channel[index + 1], width: 1, volume: 800_000_000,
+    }))));
+    let corner = detailedCliff(map, map[1][2], river);
+    expect(corner).toEqual({di: 1, dj: -1, layers: 2, corner: true});
+});
+
+test('shared layers join exactly across tiles and an extra ledge tapers at the join', () => {
+    let a = {di: 1, dj: 0, layers: 3}, b = {di: 1, dj: 0, layers: 2};
+    for (let rank = 0; rank < 2; rank++) {
+        let first = cliffLedgeAtEdge(a, rank, 0, b), second = cliffLedgeAtEdge(b, rank, 1, a);
+        expect(first.crest).toEqual({x: second.crest.x, y: second.crest.y + 1});
+        expect(first.foot).toEqual({x: second.foot.x, y: second.foot.y + 1});
+    }
+    let extra = cliffLedgeAtEdge(a, 2, 0, b);
+    expect(extra.crest).toEqual(extra.foot);
+});
+
+test('a diagonal corner joins a straight cliff around a bend', () => {
+    let straight = {di: 1, dj: 0, layers: 2}, bend = {di: 1, dj: 1, layers: 2};
+    let a = cliffLedgeAtEdge(straight, 0, 1, bend), b = cliffLedgeAtEdge(bend, 0, 1, straight);
+    expect(a.crest).toEqual({x: b.crest.x, y: b.crest.y - 1});
+    expect(a.foot).toEqual({x: b.foot.x, y: b.foot.y - 1});
+    expect(a.crest.x).toBeLessThan(a.foot.x);
 });

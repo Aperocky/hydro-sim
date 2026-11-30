@@ -9,13 +9,17 @@ const BLOCKED_CROWN = {scale: 0, aboveRiver: false};
 // The crowns have transparent gutters inside their atlas frames.
 const CROWN_RADIUS = 0.42;
 
+function segmentDistanceSquared(a: Point, b: Point, x: number, y: number): number {
+    let dx = b.x - a.x, dy = b.y - a.y;
+    let lengthSquared = dx * dx + dy * dy;
+    let t = lengthSquared > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / lengthSquared)) : 0;
+    return (x - a.x - t * dx) ** 2 + (y - a.y - t * dy) ** 2;
+}
+
 function distanceToBank(bank: Bank, x: number, y: number): number {
     let nearest = Infinity;
     for (let i = 1; i < bank.points.length; i++) {
-        let a = bank.points[i - 1], b = bank.points[i];
-        let dx = b.x - a.x, dy = b.y - a.y;
-        let t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)));
-        nearest = Math.min(nearest, (x - a.x - t * dx) ** 2 + (y - a.y - t * dy) ** 2);
+        nearest = Math.min(nearest, segmentDistanceSquared(bank.points[i - 1], bank.points[i], x, y));
     }
     return Math.sqrt(nearest) - bank.reach.river.width / 2;
 }
@@ -82,6 +86,25 @@ export class RiverTerrain {
         let nearest = Infinity;
         for (let bank of banks ?? []) nearest = Math.min(nearest, distanceToBank(bank, x * SPRITE_SIZE, y * SPRITE_SIZE));
         return nearest;
+    }
+
+    channelTangent(x: number, y: number): Point | null {
+        let banks = this.tiles.get(Math.floor(x) + ',' + Math.floor(y));
+        if (!banks) return null;
+        let nearest = (SPRITE_SIZE * 0.64) ** 2;
+        let dx = 0, dy = 0;
+        for (let {points} of banks) {
+            for (let i = 1; i < points.length; i++) {
+                let a = points[i - 1], b = points[i];
+                let distance = segmentDistanceSquared(a, b, x * SPRITE_SIZE, y * SPRITE_SIZE);
+                if (distance >= nearest) continue;
+                nearest = distance;
+                dx = b.x - a.x;
+                dy = b.y - a.y;
+            }
+        }
+        let length = Math.hypot(dx, dy);
+        return length > 0 ? {x: dx / length, y: dy / length} : null;
     }
 
     canPlaceProp(x: number, y: number, size: number): boolean {
