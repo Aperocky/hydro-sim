@@ -6,7 +6,8 @@ test('rain thickens woodland while altitude and slope thin it', () => {
     let wetHighland = woodlandAppearance(1500, 1850, 0);
     let steepWoodland = woodlandAppearance(1500, 400, 70);
 
-    expect(wetLowland.density).toBeGreaterThan(dryLowland.density);
+    expect(wetLowland.density).toBeGreaterThan(0.75);
+    expect(dryLowland.density).toBeLessThan(0.18);
     expect(wetHighland.density).toBeLessThan(wetLowland.density);
     expect(steepWoodland.density).toBeLessThan(wetLowland.density);
     expect(steepWoodland.exposed).toBeGreaterThan(wetLowland.exposed);

@@ -55,6 +55,7 @@ export class MapContainer {
     private brushRadius = 15;
     private brushEnabled = false;
     private frame: number | null = null;
+    private viewRendered: (() => void) | null = null;
     private inspectorDirty = true;
 
     constructor() {
@@ -90,6 +91,7 @@ export class MapContainer {
 
     initialize(sim: Sim): void {
         this.stopBrush();
+        this.viewRendered = null;
         this.sim = sim;
         this.simMap = sim.map;
         this.simSize = sim.size;
@@ -200,6 +202,11 @@ export class MapContainer {
         this.requestRender();
     }
 
+    afterViewRender(callback: () => void): void {
+        this.viewRendered = callback;
+        this.requestRender();
+    }
+
     private requestRender(): void {
         if (this.frame !== null) return;
         this.frame = requestAnimationFrame(() => {
@@ -209,6 +216,7 @@ export class MapContainer {
             this.mapContainer.scale.set(scale);
             PAGE.zoomLevel.textContent = Math.round(scale / fitScale * 100) + '%';
 
+            let viewReady = false;
             if (this.simMap) {
                 let topLeft = this.camera.worldPoint(0, 0);
                 let bottomRight = this.camera.worldPoint(width, height);
@@ -243,6 +251,9 @@ export class MapContainer {
                 }
                 this.displayedRivers.setView(close ? 'close' : middleOpacity > 0 ? 'middle' : 'overview',
                     this.riverLayer, scale, bounds, middleOpacity);
+                // A temporary fallback during a zoom transition does not finish this year's view.
+                viewReady = (wantsDetail ? detailReady : middleFade === 0 || middleReady)
+                    && this.displayedRivers === this.riverManager;
                 this.drawSelection();
                 if (this.inspectorDirty) {
                     this.inspectorDirty = false;
@@ -250,6 +261,11 @@ export class MapContainer {
                 }
             }
             this.app.render();
+            if (viewReady && this.viewRendered) {
+                let callback = this.viewRendered;
+                this.viewRendered = null;
+                callback();
+            }
         });
     }
 

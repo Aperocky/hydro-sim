@@ -13,7 +13,7 @@ export function woodlandAppearance(precipitation: number, altitude: number, slop
     let wet = smooth((precipitation - 220) / 1350);
     let high = smooth((altitude - 450) / 1350);
     let exposed = smooth((slope - 8) / 70);
-    let density = (0.45 + 2.35 * wet) * (1 - 0.79 * exposed) * (1 - 0.78 * high);
+    let density = (0.13 + 0.68 * wet) * (1 - 0.79 * exposed) * (1 - 0.78 * high);
     let ground = DRY_WOODLAND.map((channel, i) => {
         let earth = channel + (WET_WOODLAND[i] - channel) * wet;
         return earth + (EXPOSED_ROCK[i] - earth) * exposed * 0.78;

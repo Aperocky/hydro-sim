@@ -35,7 +35,6 @@ const GROUND: Record<Exclude<Biome, Biome.Woodland>, Color> = {
 };
 
 const PROPS: Partial<Record<Biome, Prop>> = {
-    [Biome.Woodland]: {sprite: 0, density: 1.4, size: 0.54},
     [Biome.Grassland]: {sprite: 3, density: 0.22, size: 0.28},
     [Biome.Desert]: {sprite: 5, density: 0.19, size: 0.39},
     [Biome.SaltPan]: {sprite: 8, density: 0.63, size: 0.46},
@@ -385,21 +384,35 @@ export class TerrainDetails {
                     this.drawMarshPlants(square, map, startI, startJ, rivers, draw);
                     continue;
                 }
+                if (biome === Biome.Woodland) {
+                    let slope = slopeVector(map, square);
+                    let incline = Math.hypot(slope.x, slope.y);
+                    let woodland = woodlandAppearance(square.precipitation, square.altitude, incline);
+                    let rockSeed = terrainRandom(i + 37, j + 19);
+                    if (rockSeed < woodland.exposed * 0.58) {
+                        let x = i - startI + 0.5 - slope.x / incline * 0.24;
+                        let y = j - startJ + 0.5 - slope.y / incline * 0.24;
+                        draw(5, x, y, 0.26 + woodland.exposed * 0.12, (rockSeed - 0.5) * 0.9);
+                    }
+                    // Place individual crowns in jittered cells so adding cover doesn't bunch them together.
+                    for (let row = 0; row < 3; row++) {
+                        for (let column = 0; column < 3; column++) {
+                            let sx = i * 3 + column, sy = j * 3 + row;
+                            if (terrainRandom(sx + 13, sy + 29) >= woodland.density) continue;
+                            let x = i - startI + (column + 0.22 + 0.56 * terrainRandom(sx * 2, sy)) / 3;
+                            let y = j - startJ + (row + 0.22 + 0.56 * terrainRandom(sx * 2 + 1, sy)) / 3;
+                            let variation = terrainRandom(sx + 31, sy * 3);
+                            let size = 0.32 + woodland.density * 0.08 + variation * 0.11;
+                            draw(0, x, y, size, (variation - 0.5) * 1.2);
+                        }
+                    }
+                    continue;
+                }
                 if (isCanopy(biome)) continue;
                 let prop = PROPS[biome];
                 if (!prop) continue;
-                let slope = slopeVector(map, square);
-                let incline = Math.hypot(slope.x, slope.y);
                 let patch = Math.sin(i * 0.63 + Math.sin(j * 0.64)) * Math.cos(j * 0.57 - i * 0.24);
-                let woodland = biome === Biome.Woodland ? woodlandAppearance(square.precipitation, square.altitude, incline) : null;
-                let density = woodland?.density ?? prop.density;
-                let rockSeed = woodland ? terrainRandom(i + 37, j + 19) : 1;
-                if (woodland && rockSeed < woodland.exposed * 0.58) {
-                    let x = i - startI + 0.5 - slope.x / incline * 0.24;
-                    let y = j - startJ + 0.5 - slope.y / incline * 0.24;
-                    draw(5, x, y, 0.26 + woodland.exposed * 0.12, (rockSeed - 0.5) * 0.9);
-                }
-                let count = Math.floor(density * (1 + patch * 0.31) + terrainRandom(i, j));
+                let count = Math.floor(prop.density * (1 + patch * 0.31) + terrainRandom(i, j));
                 for (let n = 0; n < count; n++) {
                     let variation = terrainRandom(i * 13 + n, j * 17 + 6);
                     let x = i - startI + 0.14 + terrainRandom(i * 13 + n, j * 17 + 1) * 0.72;
