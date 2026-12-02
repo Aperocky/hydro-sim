@@ -47,7 +47,7 @@
         .layer { display: flex; gap: 5px; align-items: center; }
         .toolbar select { max-width: 138px; }
         summary { cursor: pointer; }
-        .tools summary { display: flex; align-items: center; min-height: 36px; padding: 6px; border-radius: 6px; }
+        .tools summary { display: flex; align-items: center; min-height: 36px; padding: 6px; border-radius: 6px; white-space: nowrap; }
         .tools summary:hover { background: #374b3e; }
         .tools summary::after, #inspector > summary::after {
             content: ""; display: inline-block; margin-left: 7px; border: 4px solid transparent;
@@ -68,7 +68,6 @@
         .brush-control { display: grid; grid-template-columns: 52px minmax(0, 1fr) 28px; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
         .brush-control input { width: 100%; accent-color: #b8d594; }
         .brush-control output { text-align: right; font-variant-numeric: tabular-nums; }
-        .menu-source { font-size: 12px; }
         #inspector { flex-shrink: 0; }
         #inspector > summary {
             display: flex; min-height: 54px; align-items: center; padding: 10px 12px;
@@ -93,7 +92,12 @@
         .map-nav { right: 14px; bottom: 14px; display: flex; align-items: center; padding: 5px; gap: 4px; }
         .map-nav button { min-width: 37px; }
         #zoom_level { width: 55px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
-        #map_hint { left: 14px; bottom: 14px; pointer-events: none; padding: 8px 10px; font-size: 12px; color: #cfddd0; }
+        .map-help {
+            left: 14px; bottom: 14px; display: flex; align-items: center; gap: 10px;
+            pointer-events: none; padding: 8px 10px; font-size: 12px; color: #cfddd0;
+        }
+        .map-help a { pointer-events: auto; }
+        #map_hint { padding-left: 10px; border-left: 1px solid #42564a; }
         @media (max-width: 760px) {
             .top-controls { inset: 8px 8px auto; flex-direction: column; gap: 6px; }
             #controlPanel { max-width: 100%; }
@@ -102,6 +106,7 @@
             #inspector_mode { display: none; }
             .inspector-content { max-height: 38vh; }
             .map-nav { right: 8px; bottom: 8px; }
+            .map-help { left: 8px; bottom: 8px; }
             #zoom_level { display: none; }
             #map_hint { display: none; }
             .toolbar { gap: 6px; padding: 7px; }
@@ -140,12 +145,12 @@
                     </select>
                 </label>
                 <details class="tools" id="tools_menu">
-                    <summary>Tools</summary>
+                    <summary>Climate Tools</summary>
                     <div class="tool-menu">
                         <section>
                             <div class="tool-heading">
                                 <h2>God mode</h2>
-                                <button id="retract_tools" type="button" aria-label="Retract Tools">Retract</button>
+                                <button id="retract_tools" type="button" aria-label="Retract Climate Tools">Retract</button>
                             </div>
                             <div class="tool-buttons">
                                 <button id="god_altitude" type="button" aria-pressed="false">Altitude</button>
@@ -169,9 +174,6 @@
                                 <button id="earthquake" type="button">Earthquake</button>
                             </div>
                         </section>
-                        <section>
-                            <a class="menu-source" href="https://github.com/aperocky/hydro-sim">Source code</a>
-                        </section>
                     </div>
                 </details>
                 <button id="reload" type="button">Regenerate</button>
@@ -187,7 +189,10 @@
         </details>
     </div>
 
-    <div id="map_hint" class="floating">Drag to pan · Scroll to zoom · Click to pin a tile</div>
+    <div class="map-help floating">
+        <a href="https://github.com/aperocky/hydro-sim">Source code</a>
+        <span id="map_hint">Drag to pan · Scroll to zoom · Click to pin a tile</span>
+    </div>
     <nav class="map-nav floating" aria-label="Map zoom">
         <button id="zoom_out" type="button" aria-label="Zoom out">−</button>
         <output id="zoom_level">100%</output>

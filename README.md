@@ -1,6 +1,8 @@
 # HydroSim
 
-HydroSim is a browser-based landscape simulator inspired by digging channels, pits, and dams in wet sand. Watch rivers carve valleys, lakes fill and spill, and sediment build deltas across a generated landscape. Zoom in for beautiful details on a simulation where things happen without your input!
+[![HydroSim landscape with wetlands, woodland, and a river canyon](images/hydrosim-overview.png)](images/hydrosim-overview.png)
+
+HydroSim is a hydrology and biome simulator - it's not just a terrain generator. Water will shape the terrain over hundreds or thousands of years and carry sediment to create flat plains and support massive forests - Until the climate changes! Zoom in for a beautiful journey through time and space.
 
 [Open HydroSim in a desktop browser](https://aperocky.com/projects/hydrosim/).
 
